@@ -1,0 +1,8 @@
+.qa-native/
+.tools/
+__pycache__/
+*.apk
+*.tar.gz
+*.tar.xz
+.env*
+api.md

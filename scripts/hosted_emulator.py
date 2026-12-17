@@ -1,0 +1,69 @@
+"""Boot isolated hosted touch/TV images and run the precompiled fixture assertions."""
+from pathlib import Path
+import os
+import subprocess
+import sys
+import time
+
+if os.environ.get('GITHUB_ACTIONS') != 'true':
+    raise SystemExit('This helper runs only on disposable hosted runners.')
+target = os.environ['DEVICE_TARGET']
+if target not in ('tv', 'mobile', 'tablet'):
+    raise SystemExit('Unsupported device target')
+root = Path(__file__).resolve().parents[1] / '.qa-native/runtime'
+os.chdir(root)
+sdk = Path(os.environ['ANDROID_HOME'])
+os.environ['PATH'] = ':'.join(str(sdk / name) for name in (
+    'platform-tools', 'emulator', 'cmdline-tools/latest/bin')) + ':' + os.environ['PATH']
+mode = 'tv' if target == 'tv' else 'mobile'
+out = root / '.tools/ci-results' / mode
+out.mkdir(parents=True, exist_ok=True)
+avd_home = root / '.tools/ci-avd'
+avd_home.mkdir(parents=True, exist_ok=True)
+os.environ['ANDROID_AVD_HOME'] = str(avd_home)
+image = 'system-images;android-36;android-tv;x86_64' if mode == 'tv' else 'system-images;android-35;default;x86_64'
+profile = 'tv_1080p' if mode == 'tv' else 'pixel_2'
+for attempt in range(3):
+    result = subprocess.run(['sdkmanager', image])
+    if result.returncode == 0:
+        break
+    if attempt == 2:
+        result.check_returncode()
+    time.sleep(5)
+subprocess.run(['avdmanager', 'create', 'avd', '--force', '-n', 'movies47-' + target,
+                '-k', image, '--device', profile], input='no\n', text=True, check=True)
+subprocess.run(['adb', 'start-server'], check=True)
+def adb(*parts):
+    return subprocess.run(['adb', '-s', 'emulator-5554', *parts], capture_output=True, text=True, timeout=30)
+with (out / 'emulator.log').open('w') as log:
+    emulator = subprocess.Popen(['emulator', '-avd', 'movies47-' + target,
+                                 '-port', '5554', '-no-window', '-gpu', 'software', '-no-snapshot',
+                                 '-noaudio', '-no-boot-anim', '-no-metrics', '-skip-adb-auth',
+                                 '-memory', '2048', '-cores', '2'], stdout=log, stderr=subprocess.STDOUT)
+    try:
+        deadline = time.monotonic() + 300
+        while time.monotonic() < deadline:
+            if emulator.poll() is not None:
+                raise RuntimeError('Emulator exited during boot; inspect emulator.log')
+            try:
+                if (adb('shell', 'getprop', 'sys.boot_completed').stdout.strip() == '1'
+                        and adb('shell', 'input', 'keyevent', '82').returncode == 0):
+                    break
+            except subprocess.TimeoutExpired:
+                pass
+            time.sleep(2)
+        else:
+            raise RuntimeError('Emulator input service was not ready within five minutes')
+        for key in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
+            result = adb('shell', 'settings', 'put', 'global', key, '0')
+            result.check_returncode()
+        suite = 'profiles-tv' if target == 'tv' else 'profiles-tablet' if target == 'tablet' else 'profiles'
+        subprocess.run([sys.executable, 'scripts/ci_android_tests.py', mode, suite], check=True)
+    finally:
+        try:
+            adb('emu', 'kill')
+        finally:
+            try:
+                emulator.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                emulator.kill()

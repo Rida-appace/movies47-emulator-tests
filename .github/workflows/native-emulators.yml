@@ -1,0 +1,83 @@
+name: Native emulator checks
+run-name: Native fixtures · ${{ inputs.tag }} · ${{ inputs.target }}
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Unpublished QA draft tag
+        required: true
+      bundle:
+        description: Compiled debug fixture bundle name
+        required: true
+      sha256:
+        description: Frozen bundle SHA-256
+        required: true
+      target:
+        description: Device environment
+        type: choice
+        options: [all, tv, mobile, tablet]
+        default: all
+permissions:
+  contents: write
+concurrency:
+  group: native-emulators-${{ inputs.tag }}
+  cancel-in-progress: false
+jobs:
+  emulator:
+    name: ${{ matrix.target }} fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        target: ${{ fromJSON(inputs.target == 'all' && '["mobile","tablet","tv"]' || format('["{0}"]', inputs.target)) }}
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      BUNDLE_NAME: ${{ inputs.bundle }}
+      BUNDLE_SHA: ${{ inputs.sha256 }}
+      DEVICE_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check the fixture transport guards
+        run: python3 -m unittest discover -s tests -v
+      - name: Prepare the synthetic media encoder
+        run: |
+          if ! command -v ffmpeg; then
+            if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+              sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|http://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
+            fi
+            sudo apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=2 update -qq
+            sudo apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=2 install -y --no-install-recommends ffmpeg
+          fi
+      - name: Prepare the frozen compiled fixtures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/fixture_bundle.py prepare
+      - name: Enable the disposable emulator
+        run: sudo chmod a+rw /dev/kvm
+      - name: Run the focused device checks
+        run: python3 scripts/hosted_emulator.py
+      - name: Retain synthetic fixture evidence
+        if: always() && !cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/fixture_bundle.py collect
+  cleanup:
+    name: Remove temporary compiled input
+    needs: emulator
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ inputs.tag }}
+      BUNDLE_NAME: ${{ inputs.bundle }}
+      BUNDLE_SHA: ${{ inputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 scripts/fixture_bundle.py cleanup

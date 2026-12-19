@@ -12,6 +12,8 @@ for prefix in ('Al Jazeera English','DW English','Bloomberg TV Europe'):
  for i,line in enumerate(lines):
   if line.startswith('#EXTINF:') and (','+prefix) in line:
    address=next(x for x in lines[i+1:] if x and not x.startswith('#'));item={'name':prefix,'host':urlsplit(address).hostname};samples.append(item)
+   if urlsplit(address).scheme not in ('http','https'):
+    item['networkError']='UnsupportedScheme';break
    try:
     with urlopen(address,timeout=15) as response:item['http']=response.status;item['hlsHeader']=response.read(65536).startswith(b'#EXTM3U')
    except HTTPError as e:item['http']=e.code

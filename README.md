@@ -12,7 +12,7 @@ The application is compiled privately. A matching ephemeral-debug-signed applica
 | `mobile` | `system-images;android-35;default;x86_64` | `pixel_2`, touch |
 | `tablet` | `system-images;android-35;default;x86_64` | Touch, 1280×800 viewport |
 
-The TV image matches the existing native TV regression environment. A phone image is not substituted for remote-navigation assertions. Each job uses an isolated emulator, a localhost fixture service and no real playlists. Focused checks cover profiles and detail loading; TV also runs the compiled cache checks. These fixtures do not certify physical-device UHD decoding.
+The TV image matches the existing native TV regression environment. A phone image is not substituted for remote-navigation assertions. Each job uses an isolated emulator, a localhost fixture service and no customer playlists. The default suite uses synthetic media only. An explicit `public-iptv` suite is available for the user-requested public IPTV-org playlist, with compiled opt-in import/cache/playback checks. It never contains provider accounts or bypasses unavailable/blocked sources. Focused checks cover profiles and detail loading; TV also runs the compiled cache checks. These fixtures do not certify physical-device UHD decoding.
 
 ## Running
 

@@ -58,6 +58,11 @@ with (out / 'emulator.log').open('w') as log:
             result = adb('shell', 'settings', 'put', 'global', key, '0')
             result.check_returncode()
         suite = 'profiles-tv' if target == 'tv' else 'profiles-tablet' if target == 'tablet' else 'profiles'
+        requested = os.environ.get('NATIVE_SUITE', 'profiles')
+        if requested not in ('profiles', 'public-iptv'):
+            raise ValueError('Unsupported native coverage')
+        if requested == 'public-iptv':
+            suite = 'public-iptv-tablet' if target == 'tablet' else 'public-iptv'
         subprocess.run([sys.executable, 'scripts/ci_android_tests.py', mode, suite], check=True)
     finally:
         try:

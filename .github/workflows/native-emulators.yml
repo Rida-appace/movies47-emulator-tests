@@ -17,6 +17,11 @@ on:
         type: choice
         options: [all, tv, mobile, tablet]
         default: all
+      suite:
+        description: Explicit native coverage
+        type: choice
+        options: [profiles, public-iptv]
+        default: profiles
 permissions:
   contents: write
 concurrency:
@@ -37,6 +42,7 @@ jobs:
       BUNDLE_NAME: ${{ inputs.bundle }}
       BUNDLE_SHA: ${{ inputs.sha256 }}
       DEVICE_TARGET: ${{ matrix.target }}
+      NATIVE_SUITE: ${{ inputs.suite }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

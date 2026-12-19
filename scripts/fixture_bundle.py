@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -80,6 +81,27 @@ def main():
                         '-c:v', 'libx264', '-threads', '2', '-preset', 'ultrafast',
                         '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ac', '2',
                         '-movflags', '+faststart', str(media)], check=True, timeout=120)
+        # These are synthetic media, generated only on the disposable hosted runner.
+        network = media.parent / 'network.ts'
+        subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y',
+                        '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25',
+                        '-f', 'lavfi', '-i', 'sine=frequency=660:duration=32', '-t', '32',
+                        '-c:v', 'libx264', '-threads', '2', '-preset', 'ultrafast',
+                        '-b:v', '1200k', '-minrate', '1200k', '-maxrate', '1200k',
+                        '-bufsize', '1200k', '-x264-params', 'nal-hrd=cbr', '-g', '25',
+                        '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', '-ac', '2',
+                        '-f', 'mpegts', str(network)], check=True, timeout=120)
+        subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y',
+                        '-i', str(network), '-c', 'copy', '-movflags', '+faststart',
+                        str(media.parent / 'network.mp4')], check=True, timeout=60)
+        subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y',
+                        '-i', str(network), '-c', 'copy', '-hls_time', '2',
+                        '-hls_playlist_type', 'vod', '-hls_segment_filename',
+                        str(media.parent / 'network-part%d.ts'),
+                        str(media.parent / 'network.m3u8')], check=True, timeout=60)
+        for required in ('network.ts', 'network.mp4', 'network.m3u8', 'network-part0.ts'):
+            if not (media.parent / required).is_file() or (media.parent / required).stat().st_size == 0:
+                raise ValueError('Required synthetic streaming media missing: ' + required)
         with (media.parent / 'fixture.log').open('wb') as output:
             subprocess.Popen([sys.executable, str(runtime / 'scripts/fixture_server.py')],
                              stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
@@ -92,6 +114,9 @@ def main():
             raise ValueError('Invalid device target')
         source = runtime / '.tools/ci-results' / ('tv' if target == 'tv' else 'mobile')
         if source.exists():
+            fixture_log = runtime / '.tools/fixture.log'
+            if fixture_log.is_file():
+                shutil.copy2(fixture_log, source / 'fixture.log')
             output = folder / ('qa-results-' + target + '-' + os.environ['GITHUB_RUN_ID'] + '.tar.gz')
             with tarfile.open(output, 'w:gz') as archive:
                 archive.add(source, arcname=target)

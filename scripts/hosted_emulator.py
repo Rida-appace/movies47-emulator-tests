@@ -62,6 +62,7 @@ with (out / 'emulator.log').open('w') as log:
         if requested not in ('profiles', 'public-iptv'):
             raise ValueError('Unsupported native coverage')
         if requested == 'public-iptv':
+            subprocess.run([sys.executable, str(Path(__file__).resolve().with_name('public_playlist_probe.py')), str(out / 'public-source-probes.json')], check=True, timeout=180)
             suite = 'public-iptv-tablet' if target == 'tablet' else 'public-iptv'
         subprocess.run([sys.executable, 'scripts/ci_android_tests.py', mode, suite], check=True)
     finally:

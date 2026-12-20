@@ -31,7 +31,7 @@ jobs:
   emulator:
     name: ${{ matrix.target }} fixtures
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       max-parallel: 2

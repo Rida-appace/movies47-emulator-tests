@@ -76,7 +76,7 @@ def main():
         media = runtime / '.tools/sample.mp4'
         media.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y',
-                        '-f', 'lavfi', '-i', 'color=c=navy:size=320x180:rate=24',
+                        '-f', 'lavfi', '-i', 'color=c=navy:size=640x360:rate=24',
                         '-f', 'lavfi', '-i', 'sine=frequency=440:duration=30', '-t', '30',
                         '-c:v', 'libx264', '-threads', '2', '-preset', 'ultrafast',
                         '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ac', '2',
@@ -99,6 +99,7 @@ def main():
                         '-hls_playlist_type', 'vod', '-hls_segment_filename',
                         str(media.parent / 'network-part%d.ts'),
                         str(media.parent / 'network.m3u8')], check=True, timeout=60)
+        subprocess.run([sys.executable, str(Path(__file__).resolve().with_name('codec_fixtures.py')), str(media.parent)], check=True, timeout=300)
         for required in ('network.ts', 'network.mp4', 'network.m3u8', 'network-part0.ts'):
             if not (media.parent / required).is_file() or (media.parent / required).stat().st_size == 0:
                 raise ValueError('Required synthetic streaming media missing: ' + required)
@@ -117,6 +118,9 @@ def main():
             fixture_log = runtime / '.tools/fixture.log'
             if fixture_log.is_file():
                 shutil.copy2(fixture_log, source / 'fixture.log')
+            codec_record=runtime/'.tools/codec-fixtures.json'
+            if codec_record.is_file():
+                shutil.copy2(codec_record,source/'codec-fixtures.json')
             output = folder / ('qa-results-' + target + '-' + os.environ['GITHUB_RUN_ID'] + '.tar.gz')
             with tarfile.open(output, 'w:gz') as archive:
                 archive.add(source, arcname=target)

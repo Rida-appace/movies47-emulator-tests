@@ -15,7 +15,7 @@ on:
       target:
         description: Device environment
         type: choice
-        options: [all, tv, mobile, tablet]
+        options: [all, tv, mobile, tablet, legacy]
         default: all
       suite:
         description: Explicit native coverage

@@ -8,7 +8,7 @@ import time
 if os.environ.get('GITHUB_ACTIONS') != 'true':
     raise SystemExit('This helper runs only on disposable hosted runners.')
 target = os.environ['DEVICE_TARGET']
-if target not in ('tv', 'mobile', 'tablet'):
+if target not in ('tv', 'mobile', 'tablet', 'legacy'):
     raise SystemExit('Unsupported device target')
 root = Path(__file__).resolve().parents[1] / '.qa-native/runtime'
 os.chdir(root)
@@ -22,6 +22,8 @@ avd_home = root / '.tools/ci-avd'
 avd_home.mkdir(parents=True, exist_ok=True)
 os.environ['ANDROID_AVD_HOME'] = str(avd_home)
 image = 'system-images;android-36;android-tv;x86_64' if mode == 'tv' else 'system-images;android-35;default;x86_64'
+if target == 'legacy':
+    image = 'system-images;android-23;default;x86_64'
 profile = 'tv_1080p' if mode == 'tv' else 'pixel_2'
 for attempt in range(3):
     result = subprocess.run(['sdkmanager', image])
@@ -64,6 +66,8 @@ with (out / 'emulator.log').open('w') as log:
         if requested == 'public-iptv':
             subprocess.run([sys.executable, str(Path(__file__).resolve().with_name('public_playlist_probe.py')), str(out / 'public-source-probes.json')], check=True, timeout=180)
             suite = 'public-iptv-tablet' if target == 'tablet' else 'public-iptv'
+        if target == 'legacy':
+            suite = 'security-legacy'
         subprocess.run([sys.executable, 'scripts/ci_android_tests.py', mode, suite], check=True)
     finally:
         try:

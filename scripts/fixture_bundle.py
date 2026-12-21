@@ -111,7 +111,7 @@ def main():
     elif action == 'collect':
         release()
         target = os.environ['DEVICE_TARGET']
-        if target not in ('tv', 'mobile', 'tablet'):
+        if target not in ('tv', 'mobile', 'tablet', 'legacy'):
             raise ValueError('Invalid device target')
         source = runtime / '.tools/ci-results' / ('tv' if target == 'tv' else 'mobile')
         if source.exists():

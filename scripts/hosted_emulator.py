@@ -26,7 +26,7 @@ if target == 'legacy':
     image = 'system-images;android-23;default;x86_64'
 profile = 'tv_1080p' if mode == 'tv' else 'pixel_2'
 for attempt in range(3):
-    result = subprocess.run(['sdkmanager', image])
+    result = subprocess.run(['sdkmanager', 'emulator', 'platform-tools', image])
     if result.returncode == 0:
         break
     if attempt == 2:

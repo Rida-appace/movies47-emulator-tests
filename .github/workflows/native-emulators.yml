@@ -36,7 +36,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        target: ${{ fromJSON(inputs.target == 'all' && '["mobile","tablet","tv"]' || format('["{0}"]', inputs.target)) }}
+        target: ${{ fromJSON(inputs.target == 'all' && '["mobile","tablet","tv","legacy"]' || format('["{0}"]', inputs.target)) }}
     env:
       RELEASE_TAG: ${{ inputs.tag }}
       BUNDLE_NAME: ${{ inputs.bundle }}

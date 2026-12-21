@@ -15,7 +15,7 @@ on:
       target:
         description: Device environment
         type: choice
-        options: [all, tv, mobile, tablet, legacy]
+        options: [all, tv, mobile, tablet, legacy, tablet-legacy]
         default: all
       suite:
         description: Explicit native coverage
@@ -36,7 +36,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        target: ${{ fromJSON(inputs.target == 'all' && '["mobile","tablet","tv","legacy"]' || format('["{0}"]', inputs.target)) }}
+        target: ${{ fromJSON(inputs.target == 'all' && '["mobile","tablet","tv","legacy"]' || inputs.target == 'tablet-legacy' && '["tablet","legacy"]' || format('["{0}"]', inputs.target)) }}
     env:
       RELEASE_TAG: ${{ inputs.tag }}
       BUNDLE_NAME: ${{ inputs.bundle }}

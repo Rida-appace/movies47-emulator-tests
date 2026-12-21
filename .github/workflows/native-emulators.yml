@@ -20,7 +20,7 @@ on:
       suite:
         description: Explicit native coverage
         type: choice
-        options: [profiles, public-iptv]
+        options: [profiles, public-iptv, security]
         default: profiles
 permissions:
   contents: write

@@ -60,6 +60,18 @@ with (out / 'emulator.log').open('w') as log:
             time.sleep(2)
         else:
             raise RuntimeError('Emulator input service was not ready within five minutes')
+        if target=='legacy' and os.environ.get('NATIVE_SUITE')=='performance':
+            # This API23 image's stock Clock can SIGSEGV during boot, before
+            # the target APK is installed, leaving a system crash dialog over
+            # all test windows. Isolate only that unrelated emulator package.
+            adb('shell','pm','disable-user','--user','0','com.android.deskclock').check_returncode()
+            adb('shell','am','force-stop','com.android.deskclock').check_returncode()
+            for _ in range(6):
+                windows=adb('shell','dumpsys','window','windows').stdout
+                if not re.search(r'mCurrentFocus=.*Application Error',windows):break
+                time.sleep(.5)
+            else:raise RuntimeError('Unrelated system crash dialog still blocks the clean emulator')
+            (out/'legacy-environment.json').write_text(json.dumps({'stockClockIsolatedBeforeTargetInstall':True,'reason':'Known API23 emulator boot SIGSEGV; original failed captures retained','targetAppOrSecurityServicesDisabled':False,'heapOrRamIncreased':False},indent=2)+'\n')
         if os.environ.get('NATIVE_SUITE')!='public-iptv':
             adb('shell','settings','put','global','private_dns_mode','off').check_returncode()
             probe=adb('shell','ping','-c','1','-W','1','movies47-panel-movies47.vercel.app')

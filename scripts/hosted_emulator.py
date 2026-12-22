@@ -67,7 +67,7 @@ with (out / 'emulator.log').open('w') as log:
             subprocess.run([sys.executable, str(Path(__file__).resolve().with_name('public_playlist_probe.py')), str(out / 'public-source-probes.json')], check=True, timeout=180)
             suite = 'public-iptv-tablet' if target == 'tablet' else 'public-iptv'
         if requested == 'security':
-            suite = 'profiles-tablet' if target == 'tablet' else 'security'
+            suite = 'security-tablet' if target == 'tablet' else 'security'
         if target == 'legacy':
             suite = 'security-legacy'
         subprocess.run([sys.executable, 'scripts/ci_android_tests.py', mode, suite], check=True)

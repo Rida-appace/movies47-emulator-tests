@@ -54,6 +54,9 @@ for version in inputs['versions']:
 image = 'system-images;android-36;android-tv;x86_64' if target == 'tv' else 'system-images;android-23;default;x86_64' if target == 'legacy' else 'system-images;android-35;default;x86_64'
 run(['sdkmanager','emulator','platform-tools',image]); avd = work/'avd'; avd.mkdir(exist_ok=True); os.environ['ANDROID_AVD_HOME'] = str(avd)
 run(['avdmanager','create','avd','--force','-n','benchmark','-k',image,'--device','tv_1080p' if target=='tv' else 'pixel_2'], input='no\n', text=True)
+# Initialize the host key before the emulator reads it. Otherwise a new TV
+# runner can boot but remain unauthorized for the entire measurement window.
+run(['adb','start-server'])
 def adb(*args, check=True, timeout=60):
     p = subprocess.run(['adb','-s','emulator-5554',*map(str,args)],capture_output=True,timeout=timeout)
     if check: p.check_returncode()
@@ -65,8 +68,8 @@ def artifact_json():
     raw = adb('shell','cat','/sdcard/Android/data/com.movies47.app/files/release-benchmark.json')
     data=json.loads(raw); assert data['synthetic']; return data
 
-def instrument(operation,fixture=None):
-    raw=adb('shell','am','instrument','-w','-e','synthetic','true','-e','operation',operation,'-e','rows','270000',*(['-e','fixture',fixture] if fixture else []),'com.movies47.benchmark/com.movies47.benchmark.ReleaseProbe',timeout=240)
+def instrument(operation,fixture=None,rows=270000):
+    raw=adb('shell','am','instrument','-w','-e','synthetic','true','-e','operation',operation,'-e','rows',str(rows),*(['-e','fixture',fixture] if fixture else []),'com.movies47.benchmark/com.movies47.benchmark.ReleaseProbe',timeout=240)
     assert 'INSTRUMENTATION_CODE: -1' in raw and 'INSTRUMENTATION_RESULT: error=' not in raw, raw
     data=artifact_json()
     if target=='legacy':
@@ -158,6 +161,24 @@ try:
                     (folder/('smoke-'+fixture+'-logcat.txt')).write_text(adb('logcat','-d',check=False))
                     adb('pull','/sdcard/Android/data/com.movies47.app/files/release-smoke-'+fixture+'.png',str(folder/('smoke-'+fixture+'.png')),check=False)
                     (folder/'measurements.json').write_text(json.dumps(record,indent=2)+'\n');(results/'summary.json').write_text(json.dumps({'environment':env,'measurements':records},indent=2)+'\n')
+    # Separate from timed runs: prove real signed APK replacement retains data.
+    # Every value belongs to this disposable fixture; no live panel is contacted.
+    edition='tv' if target=='tv' else 'mobile'
+    adb('uninstall','com.movies47.benchmark',check=False);adb('uninstall','com.movies47.app',check=False)
+    adb('install',str(work/('1.17.0-'+edition+'.apk')),timeout=120)
+    adb('shell','am','start','-W','-n','com.movies47.app/.MainActivity');time.sleep(3)
+    adb('shell','am','force-stop','com.movies47.app');adb('install','-t',str(work/'release-probe.apk'))
+    before=instrument('upgradeSeed',rows=1000)['preservedState']
+    upgrades=[]
+    for variant in ('cpu','universal'):
+        apk=work/('1.18.0-'+variant+'-'+edition+'.apk')
+        adb('shell','am','force-stop','com.movies47.app');adb('install','-r',str(apk),timeout=120)
+        adb('shell','am','start','-W','-n','com.movies47.app/.MainActivity');time.sleep(3)
+        adb('shell','am','force-stop','com.movies47.app')
+        after=instrument('upgradeSnapshot')['preservedState']
+        assert after==before,'Signed upgrade changed saved fixture state: '+variant
+        upgrades.append({'to':'1.18.0-'+variant,'sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'packageReplacementSucceeded':True,'activationAndIdentityPreserved':True,'playlistAndCredentialsPreserved':True,'profilesPasswordsPreferencesPreserved':True,'favoritesResumeHistoryVisibilityPreserved':True})
+    (results/'signed-upgrade.json').write_text(json.dumps({'synthetic':True,'from':'1.17.0-universal','edition':edition,'transitions':upgrades},indent=2)+'\n')
 finally:
     adb('emu','kill',check=False)
     try:emulator.wait(timeout=30)

@@ -8,6 +8,8 @@ public final class ReleaseProbe extends Instrumentation {
   Context c=getTargetContext();JSONObject out=new JSONObject().put("synthetic",true).put("sdk",Build.VERSION.SDK_INT).put("hardware",Build.HARDWARE).put("operation",args.getString("operation","storage"));
   if("seed".equals(args.getString("operation")))seed(c,args,out);
   if("smoke".equals(args.getString("operation")))smoke(c,args,out);
+  if("upgradeSeed".equals(args.getString("operation"))){seed(c,args,out);upgradeSeed(c);}
+  if(args.getString("operation","").startsWith("upgrade"))out.put("preservedState",upgradeSnapshot(c));
   storage(c,out);File dest=new File(c.getExternalFilesDir(null),"release-benchmark.json");try(FileOutputStream f=new FileOutputStream(dest)){f.write(out.toString(2).getBytes(StandardCharsets.UTF_8));}result.putString("resultFile",dest.getAbsolutePath());finish(Activity.RESULT_OK,result);
  }catch(Throwable e){result.putString("error",e.getClass().getSimpleName()+": "+e.getMessage());finish(Activity.RESULT_CANCELED,result);}},"release-fixture").start();}
  private static void put(SQLiteDatabase db,String k,String v){ContentValues row=new ContentValues();row.put("k",k);row.put("v",v);db.insertWithOnConflict("meta",null,row,SQLiteDatabase.CONFLICT_REPLACE);}
@@ -29,6 +31,25 @@ public final class ReleaseProbe extends Instrumentation {
   c.getSharedPreferences("data_consent",0).edit().putInt("notice_version",1).putBoolean("diagnostics",false).putLong("accepted_at",System.currentTimeMillis()).commit();
   c.getSharedPreferences("device_setup",0).edit().putBoolean("complete",true).commit();
   out.put("rows",count).put("fixtureSeedMs",SystemClock.elapsedRealtime()-started).put("fixtureNoticeAcknowledgedLocally",true).put("diagnostics",false);
+ }
+ private static void upgradeSeed(Context c)throws Exception {
+  c.getSharedPreferences("settings",0).edit().putString("installation_id","00000000-0000-4000-8000-000000000018").putString("pair_code","TEST5").commit();
+  try(SQLiteDatabase db=SQLiteDatabase.openDatabase(c.getDatabasePath("movies47.db").getPath(),null,SQLiteDatabase.OPEN_READWRITE)){
+   db.execSQL("INSERT OR REPLACE INTO viewer_profiles(id,name,avatar,salt,hash,prefs,created) VALUES('upgrade-protected','Synthetic protected profile','orbit','synthetic-salt-marker','synthetic-hash-marker','{\"app_language\":\"fr\",\"autoplay\":false}',1)");
+   db.execSQL("INSERT OR REPLACE INTO viewer_state(profile,source,kind,id,favorite,position,last_played) SELECT a.v,s.v,'movie','bench-200',1,12345,1700000000000 FROM meta a,meta s WHERE a.k='active_profile' AND s.k='source'");
+   db.execSQL("INSERT OR REPLACE INTO viewer_visibility(profile,source,kind,type,value) SELECT a.v,s.v,'movie','item','bench-201' FROM meta a,meta s WHERE a.k='active_profile' AND s.k='source'");
+  }
+ }
+ private static JSONObject upgradeSnapshot(Context c)throws Exception {
+  JSONObject result=new JSONObject();android.content.SharedPreferences settings=c.getSharedPreferences("settings",0),secrets=c.getSharedPreferences("private",0);
+  for(String key:new String[]{"installation_id","pair_code"})result.put(key,settings.getString(key,""));
+  for(String key:new String[]{"token","assignments"})result.put(key,secrets.getString(key,""));
+  try(SQLiteDatabase db=SQLiteDatabase.openDatabase(c.getDatabasePath("movies47.db").getPath(),null,SQLiteDatabase.OPEN_READONLY)){
+   for(String sql:new String[]{"SELECT k,v FROM meta WHERE k IN ('source','config','active_profile','revision') ORDER BY k","SELECT id,name,avatar,salt,hash,prefs,created FROM viewer_profiles ORDER BY id","SELECT * FROM viewer_state ORDER BY profile,source,kind,id","SELECT * FROM viewer_visibility ORDER BY profile,source,kind,type,value","SELECT COUNT(*) FROM items"}){
+    JSONArray rows=new JSONArray();try(Cursor cursor=db.rawQuery(sql,null)){while(cursor.moveToNext()){JSONArray row=new JSONArray();for(int n=0;n<cursor.getColumnCount();n++)row.put(cursor.isNull(n)?JSONObject.NULL:cursor.getString(n));rows.put(row);}}result.put(sql,rows);
+   }
+  }
+  return result;
  }
  private static void storage(Context c,JSONObject out)throws Exception {
   JSONObject bytes=new JSONObject();if(Build.VERSION.SDK_INT>=26)StorageApi26.read(c,bytes);else bytes.put("method","API23 StorageStats unavailable; runner must provide allocated-directory measurements");out.put("storage",bytes);

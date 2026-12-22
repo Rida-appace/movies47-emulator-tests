@@ -7,6 +7,7 @@ public final class ReleaseProbe extends Instrumentation {
   if(!"true".equals(args.getString("synthetic"))||!(hardware.contains("ranchu")||hardware.contains("goldfish"))||!(fingerprint.contains("generic")||fingerprint.contains("sdk")||fingerprint.contains("emu64")))throw new IllegalStateException("Disposable synthetic emulator required");
   Context c=getTargetContext();JSONObject out=new JSONObject().put("synthetic",true).put("sdk",Build.VERSION.SDK_INT).put("hardware",Build.HARDWARE).put("operation",args.getString("operation","storage"));
   if("seed".equals(args.getString("operation")))seed(c,args,out);
+  if("smoke".equals(args.getString("operation")))smoke(c,args,out);
   storage(c,out);File dest=new File(c.getExternalFilesDir(null),"release-benchmark.json");try(FileOutputStream f=new FileOutputStream(dest)){f.write(out.toString(2).getBytes(StandardCharsets.UTF_8));}result.putString("resultFile",dest.getAbsolutePath());finish(Activity.RESULT_OK,result);
  }catch(Throwable e){result.putString("error",e.getClass().getSimpleName()+": "+e.getMessage());finish(Activity.RESULT_CANCELED,result);}},"release-fixture").start();}
  private static void put(SQLiteDatabase db,String k,String v){ContentValues row=new ContentValues();row.put("k",k);row.put("v",v);db.insertWithOnConflict("meta",null,row,SQLiteDatabase.CONFLICT_REPLACE);}
@@ -30,7 +31,51 @@ public final class ReleaseProbe extends Instrumentation {
   out.put("rows",count).put("fixtureSeedMs",SystemClock.elapsedRealtime()-started).put("fixtureNoticeAcknowledgedLocally",true).put("diagnostics",false);
  }
  private static void storage(Context c,JSONObject out)throws Exception {
-  JSONObject bytes=new JSONObject();if(Build.VERSION.SDK_INT>=26)StorageApi26.read(c,bytes);else bytes.put("method","API23 has no StorageStats; filesystem allocation is measured by the runner");out.put("storage",bytes);
+  JSONObject bytes=new JSONObject();if(Build.VERSION.SDK_INT>=26)StorageApi26.read(c,bytes);else bytes.put("method","API23 StorageStats unavailable; runner must provide allocated-directory measurements");out.put("storage",bytes);
+  try(SQLiteDatabase db=SQLiteDatabase.openDatabase(c.getDatabasePath("movies47.db").getPath(),null,SQLiteDatabase.OPEN_READONLY)){
+   JSONObject pages=new JSONObject();for(String name:new String[]{"page_count","page_size","freelist_count","auto_vacuum"})try(Cursor cursor=db.rawQuery("PRAGMA "+name,null)){cursor.moveToFirst();pages.put(name,cursor.getLong(0));}out.put("databasePages",pages);
+  }
+ }
+ private void smoke(Context c,Bundle args,JSONObject out)throws Exception {
+  String fixture=args.getString("fixture","");if(!java.util.Arrays.asList("aac","eac3","eightk").contains(fixture))throw new IllegalArgumentException("Synthetic fixture required");
+  try(SQLiteDatabase db=SQLiteDatabase.openDatabase(c.getDatabasePath("movies47.db").getPath(),null,SQLiteDatabase.OPEN_READWRITE)){
+   ContentValues row=new ContentValues();row.put("id","signed-smoke");row.put("kind","movie");row.put("name","Synthetic signed release playback");row.put("category","Synthetic tests");row.put("art","");row.put("url","http://127.0.0.1:8787/media/"+fixture+".mp4");row.put("ext","mp4");row.put("position",5000);db.insertWithOnConflict("items",null,row,SQLiteDatabase.CONFLICT_REPLACE);
+   try(Cursor profiles=db.rawQuery("SELECT name FROM sqlite_master WHERE name='viewer_state'",null)){if(profiles.moveToFirst())db.execSQL("INSERT OR REPLACE INTO viewer_state(profile,source,kind,id,position) SELECT a.v,s.v,'movie','signed-smoke',5000 FROM meta a,meta s WHERE a.k='active_profile' AND s.k='source'");}
+  }
+  c.getSharedPreferences("settings",0).edit().putString("decoder","auto").putString("surface","surface").putBoolean("incognito",false).commit();
+  Activity activity=startActivitySync(new Intent().setClassName(c.getPackageName(),c.getPackageName()+".PlayerActivity").putExtra("id","signed-smoke").putExtra("kind","movie").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+  try{
+   if(fixture.equals("eightk")){
+    String message="";long limit=SystemClock.elapsedRealtime()+20000;
+    while(SystemClock.elapsedRealtime()<limit){message=screenText();if(message.contains("No compatible hardware decoder is available for this 8K stream"))break;Thread.sleep(200);}
+    if(!message.contains("No compatible hardware decoder is available for this 8K stream"))throw new AssertionError("8K hardware limit was not explained: "+message);
+    out.put("hardwareLimitExplained",true).put("synthetic8kIsNotHardwarePerformanceTest",true);
+   }else{
+    Thread.sleep(6500);clickLabel("Playback compatibility",activity);clickLabel("Playback information",activity);Thread.sleep(300);
+    String text=screenText();java.util.regex.Matcher frames=java.util.regex.Pattern.compile("Visible frame output\\s+([0-9.]+) fps").matcher(text);if(!frames.find()||Double.parseDouble(frames.group(1))<=0)throw new AssertionError("No measured visible output in optimized release: "+text);
+    if(fixture.equals("eac3")&&!text.matches("(?s).*Audio decoder: ffmpeg[^\\n]*eac3.*"))throw new AssertionError("Optimized EAC3 fixture did not select FFmpeg: "+text);
+    if(text.contains("Audio format unsupported")||text.contains("decoder failed"))throw new AssertionError(text);
+    out.put("visibleOutputFps",Double.parseDouble(frames.group(1))).put("playbackInformation",text).put("ffmpegEac3Confirmed",fixture.equals("eac3"));
+   }
+   android.graphics.Bitmap picture=getUiAutomation().takeScreenshot();if(picture!=null){try(FileOutputStream f=new FileOutputStream(new File(c.getExternalFilesDir(null),"release-smoke-"+fixture+".png"))){picture.compress(android.graphics.Bitmap.CompressFormat.PNG,100,f);}finally{picture.recycle();}}
+  }finally{runOnMainSync(activity::finish);}
+ }
+ private static void text(android.view.accessibility.AccessibilityNodeInfo node,StringBuilder out){if(node==null)return;if(node.getText()!=null)out.append(node.getText()).append('\n');for(int n=0;n<node.getChildCount();n++)text(node.getChild(n),out);}
+ private String screenText(){StringBuilder out=new StringBuilder();text(getUiAutomation().getRootInActiveWindow(),out);return out.toString();}
+ private static android.view.accessibility.AccessibilityNodeInfo label(android.view.accessibility.AccessibilityNodeInfo node,String name){if(node==null)return null;if(name.contentEquals(node.getText()==null?"":node.getText())||name.contentEquals(node.getContentDescription()==null?"":node.getContentDescription()))return node;for(int n=0;n<node.getChildCount();n++){android.view.accessibility.AccessibilityNodeInfo child=label(node.getChild(n),name);if(child!=null)return child;}return null;}
+ private static android.view.accessibility.AccessibilityNodeInfo scroll(android.view.accessibility.AccessibilityNodeInfo node){if(node==null)return null;if(node.isScrollable())return node;for(int n=0;n<node.getChildCount();n++){android.view.accessibility.AccessibilityNodeInfo found=scroll(node.getChild(n));if(found!=null)return found;}return null;}
+ private void clickLabel(String name,Activity activity)throws Exception {
+  for(int attempt=0;attempt<24;attempt++){
+   android.view.accessibility.AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow(),found=label(root,name);
+   if(found!=null){found.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());if(found.isVisibleToUser()){for(int n=0;found!=null&&n<5;n++,found=found.getParent())if(found.isClickable()&&found.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)){Thread.sleep(200);return;}}}
+   android.view.accessibility.AccessibilityNodeInfo list=scroll(root);
+   if(list!=null)list.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+   else if(name.equals("Playback compatibility")){
+    android.graphics.Point size=new android.graphics.Point();activity.getWindowManager().getDefaultDisplay().getRealSize(size);long time=SystemClock.uptimeMillis();android.view.MotionEvent down=android.view.MotionEvent.obtain(time,time,0,size.x/2f,size.y/2f,0),up=android.view.MotionEvent.obtain(time,time+40,1,size.x/2f,size.y/2f,0);try{down.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);up.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);getUiAutomation().injectInputEvent(down,true);getUiAutomation().injectInputEvent(up,true);}finally{down.recycle();up.recycle();}
+   }
+   Thread.sleep(200);
+  }
+  throw new AssertionError("Control not available: "+name+"; "+screenText());
  }
  private static final class StorageApi26 {
   static void read(Context c,JSONObject bytes)throws Exception {StorageStats stats=((StorageStatsManager)c.getSystemService(Context.STORAGE_STATS_SERVICE)).queryStatsForPackage(StorageManager.UUID_DEFAULT,c.getPackageName(),android.os.Process.myUserHandle());bytes.put("method","Android StorageStats for this target UID").put("app",stats.getAppBytes()).put("dataIncludingCache",stats.getDataBytes()).put("cache",stats.getCacheBytes()).put("dataExcludingCache",Math.max(0,stats.getDataBytes()-stats.getCacheBytes()));}

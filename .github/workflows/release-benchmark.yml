@@ -33,7 +33,11 @@ jobs:
           mkdir -p ".release-benchmark/${DEVICE_TARGET}"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
       - name: Serve synthetic artwork
-        run: python3 scripts/benchmark_artwork.py > /tmp/benchmark-artwork.log 2>&1 &
+        # The media files exercise optimized playback and JNI discovery, not 8K performance.
+        run: |
+          command -v ffmpeg || (sudo apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=2 update -qq && sudo apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=2 install -y --no-install-recommends ffmpeg)
+          python3 scripts/release_smoke_media.py
+          python3 scripts/benchmark_artwork.py > /tmp/benchmark-artwork.log 2>&1 &
       - name: Measure exact installed releases
         run: python3 scripts/release_benchmark.py
       - name: Retain measured evidence

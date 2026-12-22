@@ -12,7 +12,7 @@ tag = os.environ['PROBE_TAG']; assert re.fullmatch(r'qa-benchmark-[0-9TZ-]+', ta
 
 def run(parts, **kw): return subprocess.run([str(x) for x in parts], check=True, **kw)
 def api(path): return json.loads(subprocess.check_output(['gh','api','repos/'+repo+path], text=True))
-release = api('/releases/tags/'+tag); assert release['draft']
+release = json.loads(subprocess.check_output(['gh','release','view',tag,'--repo',repo,'--json','isDraft,assets'],text=True)); assert release['isDraft']
 for name in ('release-probe.apk','benchmark-input.json'):
     asset = next(a for a in release['assets'] if a['name'] == name)
     path = work / name

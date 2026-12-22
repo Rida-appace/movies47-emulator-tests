@@ -87,7 +87,7 @@ with (out / 'emulator.log').open('w') as log:
             growth_limit = adb('shell','getprop','dalvik.vm.heapgrowthlimit').stdout.strip()
             limits = [int(m[1]) for value in (heap_size,growth_limit) if (m:=re.fullmatch(r'(\d+)[mM]',value)) and int(m[1])>0]
             assert limits and min(limits) == 128, 'Strict non-largeHeap VM limit was not applied: ' + repr((heap_size,growth_limit))
-            (out/'legacy-environment.json').write_text(json.dumps({'stockClockIsolatedBeforeTargetInstall':True,'reason':'Known API23 emulator boot SIGSEGV; original failed captures retained','targetAppOrSecurityServicesDisabled':False,'heapOrRamIncreased':False,'vmHeapReducedFromProfileMb':512,'vmHeapMb':min(limits),'reportedHeapSize':heap_size,'reportedHeapGrowthLimit':growth_limit,'guestMemory':adb('shell','cat','/proc/meminfo').stdout.splitlines()[0],'framebuffer':adb('shell','wm','size').stdout.strip(),'density':adb('shell','wm','density').stdout.strip(),'collectionForcedByHarness':False},indent=2)+'\n')
+            (out/'legacy-environment.json').write_text(json.dumps({'stockClockIsolatedBeforeTargetInstall':True,'reason':'Known API23 emulator boot SIGSEGV; original failed captures retained','targetAppOrSecurityServicesDisabled':False,'heapOrRamIncreased':False,'vmHeapReducedFromProfileMb':512,'vmHeapMb':min(limits),'reportedHeapSize':heap_size,'reportedHeapGrowthLimit':growth_limit,'guestMemory':adb('shell','cat','/proc/meminfo').stdout.splitlines()[0],'framebuffer':adb('shell','wm','size').stdout.strip(),'density':adb('shell','wm','density').stdout.strip(),'collectionForcedByHarness':False,'memorySampling':'passive /proc PID/status only; no dumpsys meminfo or class counting'},indent=2)+'\n')
         if os.environ.get('NATIVE_SUITE')!='public-iptv':
             adb('shell','settings','put','global','private_dns_mode','off').check_returncode()
             probe=adb('shell','ping','-c','1','-W','1','movies47-panel-movies47.vercel.app')
@@ -111,12 +111,17 @@ with (out / 'emulator.log').open('w') as log:
             suite = 'performance-tablet' if target == 'tablet' else 'performance-legacy' if target == 'legacy' else 'performance'
         stop_sampling = threading.Event()
         def sample_memory():
-            # Diagnostic snapshots only: no forced GC, process restarts or
-            # changed application/test code. This is not a timing benchmark.
+            # API23 dumpsys meminfo calls class counting with forceGc=true.
+            # Read procfs only, so observation cannot collect the app's heap.
+            # No process restarts or changed test code. Not a timing benchmark.
             with (out / 'legacy-memory-samples.log').open('w') as samples:
                 while not stop_sampling.is_set():
                     samples.write('elapsed=' + str(round(time.monotonic(), 2)) + '\n')
-                    samples.write(adb('shell','dumpsys','meminfo','com.movies47.app').stdout)
+                    processes = adb('shell','ps').stdout.splitlines()
+                    pid = next((line.split()[1] for line in processes if line.split() and line.split()[-1]=='com.movies47.app'),None)
+                    if pid and pid.isdigit():
+                        samples.write(adb('shell','cat','/proc/'+pid+'/status').stdout)
+                    else: samples.write('Target process not running\n')
                     samples.flush()
                     stop_sampling.wait(15)
         sampler = threading.Thread(target=sample_memory, daemon=True) if legacy_performance else None

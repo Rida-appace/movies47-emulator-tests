@@ -10,7 +10,7 @@ def image(n):
     return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',120,180,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(body,6))+chunk(b'IEND',b'')
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        media=re.fullmatch(r'/media/(aac|eac3|eightk)\.mp4',self.path)
+        media=re.fullmatch(r'/media/(aac|eac3|eightk|hevc4k)\.mp4',self.path)
         if media:
             path=Path('.release-benchmark/media')/(media[1]+'.mp4');size=path.stat().st_size;start=0;end=size-1
             requested=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers.get('Range',''))

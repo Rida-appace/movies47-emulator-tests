@@ -51,6 +51,17 @@ for version in inputs['versions']:
                 import shutil; shutil.copyfileobj(src,dest,262144)
         assert hashlib.sha256(path.read_bytes()).hexdigest() == item['sha256']
 
+# Verify the actual generated files are routable before booting Android. A
+# missing fixture is a harness failure, never a player-format failure.
+fixture_root=root/'.release-benchmark/media'
+for name in json.loads((fixture_root/'manifest.json').read_text()):
+    assert Path(name).name==name and name.endswith('.mp4')
+    expected=(fixture_root/name).read_bytes()[:128]
+    request=urllib.request.Request('http://127.0.0.1:8787/media/'+name,headers={'Range':'bytes=0-127'})
+    with urllib.request.urlopen(request,timeout=10) as response:
+        assert response.status==206 and response.read()==expected, 'Generated fixture is not served: '+name
+print('Generated media routes and byte ranges verified before emulator boot.',flush=True)
+
 image = 'system-images;android-36;android-tv;x86_64' if target == 'tv' else 'system-images;android-23;default;x86_64' if target == 'legacy' else 'system-images;android-29;default;x86_64'
 run(['sdkmanager','emulator','platform-tools',image]); avd = work/'avd'; avd.mkdir(exist_ok=True); os.environ['ANDROID_AVD_HOME'] = str(avd)
 run(['avdmanager','create','avd','--force','-n','benchmark','-k',image,'--device','tv_1080p' if target=='tv' else 'pixel_2'], input='no\n', text=True)

@@ -6,6 +6,11 @@ on:
       tag:
         description: Unpublished signed synthetic probe and frozen input manifest
         required: true
+      target:
+        description: Measurement environment
+        type: choice
+        options: [all, tablet, tv, legacy]
+        default: all
 permissions:
   contents: write
 concurrency:
@@ -16,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [tablet, tv, legacy]
+        target: ${{ fromJSON(inputs.target == 'all' && '["tablet","tv","legacy"]' || format('["{0}"]', inputs.target)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -33,9 +38,16 @@ jobs:
           mkdir -p ".release-benchmark/${DEVICE_TARGET}"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
       - name: Serve synthetic artwork
+        timeout-minutes: 5
         # The media files exercise optimized playback and JNI discovery, not 8K performance.
         run: |
-          command -v ffmpeg || (sudo apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=2 update -qq && sudo apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=2 install -y --no-install-recommends ffmpeg)
+          if ! command -v ffmpeg; then
+            if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+              sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|http://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
+            fi
+            sudo apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=2 update -qq
+            sudo apt-get -o Acquire::http::Timeout=30 -o Acquire::Retries=2 install -y --no-install-recommends ffmpeg
+          fi
           python3 scripts/release_smoke_media.py
           python3 scripts/benchmark_artwork.py > /tmp/benchmark-artwork.log 2>&1 &
       - name: Measure exact installed releases

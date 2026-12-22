@@ -14,4 +14,6 @@ class Handler(BaseHTTPRequestHandler):
         if n not in images:images[n]=image(n)
         data=images[n];self.send_response(200);self.send_header('Content-Type','image/png');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
     def log_message(self,*args):pass
+# Precompute once during emulator boot; later versions get identical server latency.
+for n in range(256):images[n]=image(n)
 HTTPServer(('127.0.0.1',8787),Handler).serve_forever()

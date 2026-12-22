@@ -24,12 +24,16 @@ public final class ReleaseProbe extends Instrumentation {
    db.setTransactionSuccessful();
   }finally{db.endTransaction();}try(Cursor checkpoint=db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)",null)){checkpoint.moveToFirst();}db.close();
   c.getSharedPreferences("private",0).edit().putString("token",seal("synthetic-benchmark-only")).putString("assignments",seal(new JSONObject().put("revision",1).put("playlists",new JSONArray().put(config)).toString())).commit();
-  c.getSharedPreferences("settings",0).edit().putBoolean("panel_authorized",true).putBoolean("blocked",false).putBoolean("auto_app_updates",false).putBoolean("autoplay",false).putBoolean("profile_chooser",false).putString("app_language","en").putString("last_section","live").putString("tv_section","live").putString("mobile_mode","standard").putString("tv_mode","standard").putString("library_rotation","auto").commit();
+  c.getSharedPreferences("settings",0).edit().putBoolean("panel_authorized",true).putBoolean("blocked",false).putBoolean("auto_app_updates",false).putBoolean("autoplay",false).putBoolean("profile_chooser",false).putBoolean("profile_setup_seen",true).putString("app_language","en").putString("last_section","live").putString("tv_section","live").putString("mobile_mode","standard").putString("tv_mode","standard").putString("library_rotation","auto").commit();
   c.getSharedPreferences("data_consent",0).edit().putInt("notice_version",1).putBoolean("diagnostics",false).putLong("accepted_at",System.currentTimeMillis()).commit();
   c.getSharedPreferences("device_setup",0).edit().putBoolean("complete",true).commit();
   out.put("rows",count).put("fixtureSeedMs",SystemClock.elapsedRealtime()-started).put("fixtureNoticeAcknowledgedLocally",true).put("diagnostics",false);
  }
  private static void storage(Context c,JSONObject out)throws Exception {
-  JSONObject bytes=new JSONObject();if(Build.VERSION.SDK_INT>=26){StorageStats stats=((StorageStatsManager)c.getSystemService(Context.STORAGE_STATS_SERVICE)).queryStatsForPackage(StorageManager.UUID_DEFAULT,c.getPackageName(),android.os.Process.myUserHandle());bytes.put("method","Android StorageStats for this target UID").put("app",stats.getAppBytes()).put("dataIncludingCache",stats.getDataBytes()).put("cache",stats.getCacheBytes()).put("dataExcludingCache",Math.max(0,stats.getDataBytes()-stats.getCacheBytes()));}else bytes.put("method","API23 has no StorageStats; filesystem allocation is measured by the runner");out.put("storage",bytes);
+  JSONObject bytes=new JSONObject();if(Build.VERSION.SDK_INT>=26)StorageApi26.read(c,bytes);else bytes.put("method","API23 has no StorageStats; filesystem allocation is measured by the runner");out.put("storage",bytes);
  }
+ private static final class StorageApi26 {
+  static void read(Context c,JSONObject bytes)throws Exception {StorageStats stats=((StorageStatsManager)c.getSystemService(Context.STORAGE_STATS_SERVICE)).queryStatsForPackage(StorageManager.UUID_DEFAULT,c.getPackageName(),android.os.Process.myUserHandle());bytes.put("method","Android StorageStats for this target UID").put("app",stats.getAppBytes()).put("dataIncludingCache",stats.getDataBytes()).put("cache",stats.getCacheBytes()).put("dataExcludingCache",Math.max(0,stats.getDataBytes()-stats.getCacheBytes()));}
+ }
+
 }

@@ -1,6 +1,7 @@
 """Boot isolated hosted touch/TV images and run the precompiled fixture assertions."""
 from pathlib import Path
 import os
+import re,json
 import subprocess
 import sys
 import time
@@ -43,6 +44,7 @@ with (out / 'emulator.log').open('w') as log:
     emulator = subprocess.Popen(['emulator', '-avd', 'movies47-' + target,
                                  '-port', '5554', '-no-window', '-gpu', 'software', '-no-snapshot',
                                  '-noaudio', '-no-boot-anim', '-no-metrics', '-skip-adb-auth',
+                                 *(['-dns-server','192.0.2.1'] if os.environ.get('NATIVE_SUITE')!='public-iptv' else []),
                                  '-memory', '1024' if target=='legacy' and os.environ.get('NATIVE_SUITE')=='performance' else '2048', '-cores', '2'], stdout=log, stderr=subprocess.STDOUT)
     try:
         deadline = time.monotonic() + 300
@@ -58,6 +60,11 @@ with (out / 'emulator.log').open('w') as log:
             time.sleep(2)
         else:
             raise RuntimeError('Emulator input service was not ready within five minutes')
+        if os.environ.get('NATIVE_SUITE')!='public-iptv':
+            adb('shell','settings','put','global','private_dns_mode','off').check_returncode()
+            probe=adb('shell','ping','-c','1','-W','1','movies47-panel-movies47.vercel.app')
+            if re.search(r'\([0-9a-f:.]+\)',probe.stdout,re.I):raise RuntimeError('Production DNS unexpectedly resolved in synthetic-only run')
+            (out/'isolation.json').write_text(json.dumps({'productionDnsBlackholed':True,'providerTraffic':'loopback synthetic fixtures only','noRealActivationOrPlaylistAccount':True},indent=2)+'\n')
         for key in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
             result = adb('shell', 'settings', 'put', 'global', key, '0')
             result.check_returncode()

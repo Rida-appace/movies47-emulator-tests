@@ -53,6 +53,10 @@ with (out / 'emulator.log').open('w') as log:
                                  '-port', '5554', '-no-window', '-gpu', 'software', '-no-snapshot',
                                  '-noaudio', '-no-boot-anim', '-no-metrics', '-skip-adb-auth',
                                  *(['-dns-server','192.0.2.1'] if os.environ.get('NATIVE_SUITE')!='public-iptv' else []),
+                                 # The emulator clamps vm.heapSize to RAM/4;
+                                 # explicit guest boot properties retain the
+                                 # stricter diagnostic heap on legacy images.
+                                 *(['-prop','dalvik.vm.heapsize=128m','-prop','dalvik.vm.heapgrowthlimit=128m'] if legacy_performance else []),
                                  '-memory', '1024' if target=='legacy' and os.environ.get('NATIVE_SUITE')=='performance' else '2048', '-cores', '2'], stdout=log, stderr=subprocess.STDOUT)
     try:
         deadline = time.monotonic() + 300

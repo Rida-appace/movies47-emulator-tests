@@ -1,7 +1,7 @@
 """Boot isolated hosted touch/TV images and run the precompiled fixture assertions."""
 from pathlib import Path
 import os
-import re,json
+import re,json,threading
 import subprocess
 import sys
 import time
@@ -37,6 +37,14 @@ for attempt in range(3):
     time.sleep(5)
 subprocess.run(['avdmanager', 'create', 'avd', '--force', '-n', 'movies47-' + target,
                 '-k', image, '--device', profile], input='no\n', text=True, check=True)
+legacy_performance = target == 'legacy' and os.environ.get('NATIVE_SUITE') == 'performance'
+if legacy_performance:
+    # The Pixel 2 profile otherwise supplies a 512 MB VM heap even though this
+    # deliberately weak image has only 1 GB of RAM. Exercise a *smaller* heap,
+    # retaining the RAM, native framebuffer, suite and all assertions.
+    config_path = avd_home / ('movies47-' + target + '.avd') / 'config.ini'
+    config = re.sub(r'^vm\.heapSize=.*\n?', '', config_path.read_text(), flags=re.M)
+    config_path.write_text(config.rstrip() + '\nvm.heapSize=128\n')
 subprocess.run(['adb', 'start-server'], check=True)
 def adb(*parts):
     return subprocess.run(['adb', '-s', 'emulator-5554', *parts], capture_output=True, text=True, timeout=30)
@@ -60,7 +68,7 @@ with (out / 'emulator.log').open('w') as log:
             time.sleep(2)
         else:
             raise RuntimeError('Emulator input service was not ready within five minutes')
-        if target=='legacy' and os.environ.get('NATIVE_SUITE')=='performance':
+        if legacy_performance:
             # This API23 image's stock Clock can SIGSEGV during boot, before
             # the target APK is installed, leaving a system crash dialog over
             # all test windows. Isolate only that unrelated emulator package.
@@ -71,7 +79,9 @@ with (out / 'emulator.log').open('w') as log:
                 if not re.search(r'mCurrentFocus=.*Application Error',windows):break
                 time.sleep(.5)
             else:raise RuntimeError('Unrelated system crash dialog still blocks the clean emulator')
-            (out/'legacy-environment.json').write_text(json.dumps({'stockClockIsolatedBeforeTargetInstall':True,'reason':'Known API23 emulator boot SIGSEGV; original failed captures retained','targetAppOrSecurityServicesDisabled':False,'heapOrRamIncreased':False},indent=2)+'\n')
+            heap_size = adb('shell','getprop','dalvik.vm.heapsize').stdout.strip()
+            assert heap_size.lower() == '128m', 'Strict VM heap setting was not applied: ' + heap_size
+            (out/'legacy-environment.json').write_text(json.dumps({'stockClockIsolatedBeforeTargetInstall':True,'reason':'Known API23 emulator boot SIGSEGV; original failed captures retained','targetAppOrSecurityServicesDisabled':False,'heapOrRamIncreased':False,'vmHeapReducedFromProfileMb':512,'vmHeapMb':128,'reportedHeapSize':heap_size,'reportedHeapGrowthLimit':adb('shell','getprop','dalvik.vm.heapgrowthlimit').stdout.strip(),'guestMemory':adb('shell','cat','/proc/meminfo').stdout.splitlines()[0],'framebuffer':adb('shell','wm','size').stdout.strip(),'density':adb('shell','wm','density').stdout.strip(),'collectionForcedByHarness':False},indent=2)+'\n')
         if os.environ.get('NATIVE_SUITE')!='public-iptv':
             adb('shell','settings','put','global','private_dns_mode','off').check_returncode()
             probe=adb('shell','ping','-c','1','-W','1','movies47-panel-movies47.vercel.app')
@@ -93,7 +103,23 @@ with (out / 'emulator.log').open('w') as log:
             suite = 'security-legacy'
         if requested == 'performance':
             suite = 'performance-tablet' if target == 'tablet' else 'performance-legacy' if target == 'legacy' else 'performance'
-        subprocess.run([sys.executable, 'scripts/ci_android_tests.py', mode, suite], check=True)
+        stop_sampling = threading.Event()
+        def sample_memory():
+            # Diagnostic snapshots only: no forced GC, process restarts or
+            # changed application/test code. This is not a timing benchmark.
+            with (out / 'legacy-memory-samples.log').open('w') as samples:
+                while not stop_sampling.is_set():
+                    samples.write('elapsed=' + str(round(time.monotonic(), 2)) + '\n')
+                    samples.write(adb('shell','dumpsys','meminfo','com.movies47.app').stdout)
+                    samples.flush()
+                    stop_sampling.wait(15)
+        sampler = threading.Thread(target=sample_memory, daemon=True) if legacy_performance else None
+        if sampler: sampler.start()
+        try:
+            subprocess.run([sys.executable, 'scripts/ci_android_tests.py', mode, suite], check=True)
+        finally:
+            stop_sampling.set()
+            if sampler: sampler.join(timeout=35)
     finally:
         try:
             adb('emu', 'kill')

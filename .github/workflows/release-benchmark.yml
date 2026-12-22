@@ -1,0 +1,42 @@
+name: Exact release measurements
+run-name: Release benchmark · ${{ inputs.tag }}
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Unpublished signed synthetic probe and frozen input manifest
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: release-benchmark-${{ inputs.tag }}
+  cancel-in-progress: false
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [tablet, tv, legacy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      DEVICE_TARGET: ${{ matrix.target }}
+      PROBE_TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Prepare isolated measurement environment
+        run: |
+          sudo chmod a+rw /dev/kvm
+          sdkmanager 'build-tools;36.0.0'
+      - name: Serve synthetic artwork
+        run: python3 scripts/benchmark_artwork.py > /tmp/benchmark-artwork.log 2>&1 &
+      - name: Measure exact installed releases
+        run: python3 scripts/release_benchmark.py
+      - name: Retain measured evidence
+        if: always() && !cancelled()
+        run: |
+          tar -czf "benchmark-${DEVICE_TARGET}-${GITHUB_RUN_ID}.tar.gz" -C .release-benchmark "${DEVICE_TARGET}"
+          gh release upload "${PROBE_TAG}" "benchmark-${DEVICE_TARGET}-${GITHUB_RUN_ID}.tar.gz" --repo "${GITHUB_REPOSITORY}"

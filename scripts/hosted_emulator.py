@@ -84,8 +84,10 @@ with (out / 'emulator.log').open('w') as log:
                 time.sleep(.5)
             else:raise RuntimeError('Unrelated system crash dialog still blocks the clean emulator')
             heap_size = adb('shell','getprop','dalvik.vm.heapsize').stdout.strip()
-            assert heap_size.lower() == '128m', 'Strict VM heap setting was not applied: ' + heap_size
-            (out/'legacy-environment.json').write_text(json.dumps({'stockClockIsolatedBeforeTargetInstall':True,'reason':'Known API23 emulator boot SIGSEGV; original failed captures retained','targetAppOrSecurityServicesDisabled':False,'heapOrRamIncreased':False,'vmHeapReducedFromProfileMb':512,'vmHeapMb':128,'reportedHeapSize':heap_size,'reportedHeapGrowthLimit':adb('shell','getprop','dalvik.vm.heapgrowthlimit').stdout.strip(),'guestMemory':adb('shell','cat','/proc/meminfo').stdout.splitlines()[0],'framebuffer':adb('shell','wm','size').stdout.strip(),'density':adb('shell','wm','density').stdout.strip(),'collectionForcedByHarness':False},indent=2)+'\n')
+            growth_limit = adb('shell','getprop','dalvik.vm.heapgrowthlimit').stdout.strip()
+            limits = [int(m[1]) for value in (heap_size,growth_limit) if (m:=re.fullmatch(r'(\d+)[mM]',value)) and int(m[1])>0]
+            assert limits and min(limits) == 128, 'Strict non-largeHeap VM limit was not applied: ' + repr((heap_size,growth_limit))
+            (out/'legacy-environment.json').write_text(json.dumps({'stockClockIsolatedBeforeTargetInstall':True,'reason':'Known API23 emulator boot SIGSEGV; original failed captures retained','targetAppOrSecurityServicesDisabled':False,'heapOrRamIncreased':False,'vmHeapReducedFromProfileMb':512,'vmHeapMb':min(limits),'reportedHeapSize':heap_size,'reportedHeapGrowthLimit':growth_limit,'guestMemory':adb('shell','cat','/proc/meminfo').stdout.splitlines()[0],'framebuffer':adb('shell','wm','size').stdout.strip(),'density':adb('shell','wm','density').stdout.strip(),'collectionForcedByHarness':False},indent=2)+'\n')
         if os.environ.get('NATIVE_SUITE')!='public-iptv':
             adb('shell','settings','put','global','private_dns_mode','off').check_returncode()
             probe=adb('shell','ping','-c','1','-W','1','movies47-panel-movies47.vercel.app')

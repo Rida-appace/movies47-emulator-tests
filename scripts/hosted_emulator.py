@@ -24,6 +24,8 @@ os.environ['ANDROID_AVD_HOME'] = str(avd_home)
 image = 'system-images;android-36;android-tv;x86_64' if mode == 'tv' else 'system-images;android-35;default;x86_64'
 if target == 'legacy':
     image = 'system-images;android-23;default;x86_64'
+elif target == 'tablet' and os.environ.get('NATIVE_SUITE') == 'performance':
+    image = 'system-images;android-29;default;x86_64'
 profile = 'tv_1080p' if mode == 'tv' else 'pixel_2'
 for attempt in range(3):
     result = subprocess.run(['sdkmanager', 'emulator', 'platform-tools', image])
@@ -41,7 +43,7 @@ with (out / 'emulator.log').open('w') as log:
     emulator = subprocess.Popen(['emulator', '-avd', 'movies47-' + target,
                                  '-port', '5554', '-no-window', '-gpu', 'software', '-no-snapshot',
                                  '-noaudio', '-no-boot-anim', '-no-metrics', '-skip-adb-auth',
-                                 '-memory', '2048', '-cores', '2'], stdout=log, stderr=subprocess.STDOUT)
+                                 '-memory', '1024' if target=='legacy' and os.environ.get('NATIVE_SUITE')=='performance' else '2048', '-cores', '2'], stdout=log, stderr=subprocess.STDOUT)
     try:
         deadline = time.monotonic() + 300
         while time.monotonic() < deadline:
@@ -61,7 +63,7 @@ with (out / 'emulator.log').open('w') as log:
             result.check_returncode()
         suite = 'profiles-tv' if target == 'tv' else 'profiles-tablet' if target == 'tablet' else 'profiles'
         requested = os.environ.get('NATIVE_SUITE', 'profiles')
-        if requested not in ('profiles', 'public-iptv', 'security'):
+        if requested not in ('profiles', 'public-iptv', 'security', 'performance'):
             raise ValueError('Unsupported native coverage')
         if requested == 'public-iptv':
             subprocess.run([sys.executable, str(Path(__file__).resolve().with_name('public_playlist_probe.py')), str(out / 'public-source-probes.json')], check=True, timeout=180)
@@ -70,6 +72,8 @@ with (out / 'emulator.log').open('w') as log:
             suite = 'security-tablet' if target == 'tablet' else 'security'
         if target == 'legacy':
             suite = 'security-legacy'
+        if requested == 'performance':
+            suite = 'performance-tablet' if target == 'tablet' else 'performance-legacy' if target == 'legacy' else 'performance'
         subprocess.run([sys.executable, 'scripts/ci_android_tests.py', mode, suite], check=True)
     finally:
         try:

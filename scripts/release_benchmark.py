@@ -51,7 +51,7 @@ for version in inputs['versions']:
                 import shutil; shutil.copyfileobj(src,dest,262144)
         assert hashlib.sha256(path.read_bytes()).hexdigest() == item['sha256']
 
-image = 'system-images;android-36;android-tv;x86_64' if target == 'tv' else 'system-images;android-23;default;x86_64' if target == 'legacy' else 'system-images;android-35;default;x86_64'
+image = 'system-images;android-36;android-tv;x86_64' if target == 'tv' else 'system-images;android-23;default;x86_64' if target == 'legacy' else 'system-images;android-29;default;x86_64'
 run(['sdkmanager','emulator','platform-tools',image]); avd = work/'avd'; avd.mkdir(exist_ok=True); os.environ['ANDROID_AVD_HOME'] = str(avd)
 run(['avdmanager','create','avd','--force','-n','benchmark','-k',image,'--device','tv_1080p' if target=='tv' else 'pixel_2'], input='no\n', text=True)
 # Initialize the host key before the emulator reads it. Otherwise a new TV

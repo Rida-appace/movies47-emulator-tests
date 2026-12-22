@@ -58,15 +58,22 @@ public final class ReleaseProbe extends Instrumentation {
   }
  }
  private void smoke(Context c,Bundle args,JSONObject out)throws Exception {
-  String fixture=args.getString("fixture","");if(!java.util.Arrays.asList("aac","eac3","eightk").contains(fixture))throw new IllegalArgumentException("Synthetic fixture required");
+  String fixture=args.getString("fixture","");if(!java.util.Arrays.asList("aac","eac3","eightk","hevc4k").contains(fixture))throw new IllegalArgumentException("Synthetic fixture required");
+  if(fixture.equals("hevc4k")&&Build.VERSION.SDK_INT!=23)throw new IllegalArgumentException("Android 6 emulator format-limit regression only");
+  long resume=fixture.equals("hevc4k")?0:5000;
   try(SQLiteDatabase db=SQLiteDatabase.openDatabase(c.getDatabasePath("movies47.db").getPath(),null,SQLiteDatabase.OPEN_READWRITE)){
-   ContentValues row=new ContentValues();row.put("id","signed-smoke");row.put("kind","movie");row.put("name","Synthetic signed release playback");row.put("category","Synthetic tests");row.put("art","");row.put("url","http://127.0.0.1:8787/media/"+fixture+".mp4");row.put("ext","mp4");row.put("position",5000);db.insertWithOnConflict("items",null,row,SQLiteDatabase.CONFLICT_REPLACE);
-   try(Cursor profiles=db.rawQuery("SELECT name FROM sqlite_master WHERE name='viewer_state'",null)){if(profiles.moveToFirst())db.execSQL("INSERT OR REPLACE INTO viewer_state(profile,source,kind,id,position) SELECT a.v,s.v,'movie','signed-smoke',5000 FROM meta a,meta s WHERE a.k='active_profile' AND s.k='source'");}
+   ContentValues row=new ContentValues();row.put("id","signed-smoke");row.put("kind","movie");row.put("name","Synthetic signed release playback");row.put("category","Synthetic tests");row.put("art","");row.put("url","http://127.0.0.1:8787/media/"+fixture+".mp4");row.put("ext","mp4");row.put("position",resume);db.insertWithOnConflict("items",null,row,SQLiteDatabase.CONFLICT_REPLACE);
+   try(Cursor profiles=db.rawQuery("SELECT name FROM sqlite_master WHERE name='viewer_state'",null)){if(profiles.moveToFirst())db.execSQL("INSERT OR REPLACE INTO viewer_state(profile,source,kind,id,position) SELECT a.v,s.v,'movie','signed-smoke',? FROM meta a,meta s WHERE a.k='active_profile' AND s.k='source'",new Object[]{resume});}
   }
   c.getSharedPreferences("settings",0).edit().putString("decoder","auto").putString("surface","surface").putBoolean("incognito",false).commit();
   Activity activity=startActivitySync(new Intent().setClassName(c.getPackageName(),c.getPackageName()+".PlayerActivity").putExtra("id","signed-smoke").putExtra("kind","movie").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
   try{
-   if(fixture.equals("eightk")){
+   if(fixture.equals("hevc4k")){
+    String message="";long limit=SystemClock.elapsedRealtime()+90000;
+    while(SystemClock.elapsedRealtime()<limit){message=screenText();if(message.contains("Video decoder failed. Open Playback")||message.contains("No compatible video track. Try Automatic quality"))break;Thread.sleep(200);}
+    if(!message.contains("Video decoder failed. Open Playback")&&!message.contains("No compatible video track. Try Automatic quality"))throw new AssertionError("Android 6 emulator HEVC Main 10 limit remained unexplained: "+message);
+    out.put("boundedFormatLimitExplained",true).put("syntheticFormatNotThroughputTest",true).put("message",message);
+   }else if(fixture.equals("eightk")){
     String message="";long limit=SystemClock.elapsedRealtime()+20000;
     while(SystemClock.elapsedRealtime()<limit){message=screenText();if(message.contains("No compatible hardware decoder is available for this 8K stream"))break;Thread.sleep(200);}
     if(!message.contains("No compatible hardware decoder is available for this 8K stream"))throw new AssertionError("8K hardware limit was not explained: "+message);

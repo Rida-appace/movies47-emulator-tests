@@ -154,7 +154,7 @@ try:
         records.append(record);(folder/'measurements.json').write_text(json.dumps(record,indent=2)+'\n');(results/'summary.json').write_text(json.dumps({'environment':env,'measurements':records},indent=2)+'\n');print(json.dumps({'target':target,'version':version['version'],'coldMedianMs':record['coldTotalTimeMedianMs'],'pssKiB':record['steadyPssKiB'],'scroll':record['scroll']}),flush=True)
         if version.get('smoke'):
             record['optimizedReleaseSmoke']={}
-            for fixture in ('aac','eac3','eightk'):
+            for fixture in ('aac','eac3','eightk')+(('hevc4k',) if target=='legacy' else ()):
                 adb('shell','am','force-stop','com.movies47.app');adb('logcat','-c')
                 try:record['optimizedReleaseSmoke'][fixture]=instrument('smoke',fixture)
                 finally:

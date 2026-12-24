@@ -63,7 +63,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/fixture_bundle.py prepare
       - name: Enable the disposable emulator
-        run: sudo chmod a+rw /dev/kvm
+        run: |
+          sudo chmod a+rw /dev/kvm
+          # Disposable hosted tools only; preserve the normal guest partition.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/lib/android/sdk/ndk
+          df -h /
       - name: Run the focused device checks
         run: python3 scripts/hosted_emulator.py
       - name: Retain synthetic fixture evidence

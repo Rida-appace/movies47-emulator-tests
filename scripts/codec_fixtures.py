@@ -1,22 +1,12 @@
-"""Generate and probe the synthetic files required by native codec assertions."""
+"""Probe prebuilt local files required by native codec assertions; no generation."""
 from pathlib import Path
 import hashlib, json, os, subprocess, sys
 
 if os.environ.get('GITHUB_ACTIONS') != 'true':
-    raise SystemExit('Media encoding runs only on disposable hosted runners.')
+    raise SystemExit('Media verification runs only on disposable hosted runners.')
 folder = Path(sys.argv[1]).resolve()
 if folder.parts[-3:] != ('.qa-native', 'runtime', '.tools'):
     raise SystemExit('Unexpected synthetic media directory')
-
-def encode(args, name):
-    subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', *args, str(folder / name)], check=True, timeout=120)
-
-# These low-complexity pictures check format handling, not physical 4K throughput.
-encode(['-f','lavfi','-i','color=c=teal:size=3840x2160:rate=24','-f','lavfi','-i','sine=frequency=550:duration=12','-t','12','-c:v','libx265','-preset','ultrafast','-threads','2','-x265-params','pools=1:frame-threads=1:log-level=error','-pix_fmt','yuv420p10le','-tag:v','hvc1','-c:a','aac','-ac','2','-movflags','+faststart'], 'hevc-main10-4k.mp4')
-encode(['-f','lavfi','-i','color=c=navy:size=3840x2160:rate=24','-f','lavfi','-i','sine=frequency=440:duration=8','-t','8','-c:v','libx264','-preset','ultrafast','-threads','2','-pix_fmt','yuv420p','-c:a','aac','-ac','2','-movflags','+faststart'], 'four-k.mp4')
-encode(['-i',str(folder/'sample.mp4'),'-f','lavfi','-i','sine=frequency=440:duration=12','-f','lavfi','-i','sine=frequency=880:duration=12','-t','12','-map','0:v:0','-map','1:a','-map','2:a','-c:v','copy','-c:a:0','ac3','-ac:a:0','6','-c:a:1','aac','-ac:a:1','2','-metadata:s:a:0','language=eng','-metadata:s:a:1','language=eng','-disposition:a:0','default','-disposition:a:1','0','-movflags','+faststart'], 'multi-audio.mp4')
-for codec in ('ac3','eac3','dca','truehd'):
-    encode(['-f','lavfi','-i','sine=frequency=440:duration=6','-c:a',codec,'-strict','-2','-ac','6','-ar','48000'], 'audio-'+codec+'.mka')
 
 records={}
 for name in ('sample.mp4','hevc-main10-4k.mp4','four-k.mp4','multi-audio.mp4','audio-ac3.mka','audio-eac3.mka','audio-dca.mka','audio-truehd.mka'):

@@ -17,6 +17,25 @@ ALLOWED = {
     'scripts/ci_android_tests.py',
     'scripts/fixture_server.py',
 }
+MEDIA_ENTRY = '.tools/prebuilt-fixtures.tar.xz'
+MEDIA_REQUIRED = {'sample.mp4','four-k.mp4','hevc-main10-4k.mp4','multi-audio.mp4','audio-ac3.mka','audio-eac3.mka','audio-dca.mka','audio-truehd.mka','network.ts','network.mp4','network.m3u8'}
+def unpack_media(bundle, destination):
+    with tarfile.open(bundle) as archive:
+        members=archive.getmembers(); found=set(); total=0
+        for member in members:
+            if (not member.isfile() or member.name in found or member.size>100*1024*1024
+                or member.name not in MEDIA_REQUIRED and not re.fullmatch(r'network-part(?:[0-9]|[12][0-9]|3[01])\.ts',member.name)):
+                raise ValueError('Unexpected media archive member')
+            found.add(member.name);total+=member.size
+        if not MEDIA_REQUIRED<=found or 'network-part0.ts' not in found or total>400*1024*1024:
+            raise ValueError('Incomplete or oversized prebuilt media')
+        manifest=archive.extractfile('network.m3u8').read().decode('utf-8')
+        for line in manifest.splitlines():
+            if line and not line.startswith('#') and not re.fullmatch(r'network-part\d{1,2}\.ts',line):
+                raise ValueError('Only local HLS media references are accepted')
+        for member in members:
+            path=destination/member.name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(archive.extractfile(member).read())
+
 
 def validate_metadata(repo, tag, name, digest):
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo):
@@ -35,11 +54,11 @@ def unpack(bundle, destination):
         members = archive.getmembers()
         found = set()
         for member in members:
-            if (not member.isfile() or member.name not in ALLOWED or member.name in found
+            if (not member.isfile() or member.name not in ALLOWED | {MEDIA_ENTRY} or member.name in found
                     or member.size > 100 * 1024 * 1024):
                 raise ValueError('Unexpected archive member')
             found.add(member.name)
-        if found != ALLOWED:
+        if found not in (ALLOWED, ALLOWED | {MEDIA_ENTRY}):
             raise ValueError('Incomplete compiled fixture bundle')
         for member in members:
             output = destination / member.name
@@ -75,31 +94,11 @@ def main():
         unpack(bundle, runtime)
         media = runtime / '.tools/sample.mp4'
         media.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y',
-                        '-f', 'lavfi', '-i', 'color=c=navy:size=640x360:rate=24',
-                        '-f', 'lavfi', '-i', 'sine=frequency=440:duration=30', '-t', '30',
-                        '-c:v', 'libx264', '-threads', '2', '-preset', 'ultrafast',
-                        '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ac', '2',
-                        '-movflags', '+faststart', str(media)], check=True, timeout=120)
-        # These are synthetic media, generated only on the disposable hosted runner.
-        network = media.parent / 'network.ts'
-        subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y',
-                        '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25',
-                        '-f', 'lavfi', '-i', 'sine=frequency=660:duration=32', '-t', '32',
-                        '-c:v', 'libx264', '-threads', '2', '-preset', 'ultrafast',
-                        '-b:v', '1200k', '-minrate', '1200k', '-maxrate', '1200k',
-                        '-bufsize', '1200k', '-x264-params', 'nal-hrd=cbr', '-g', '25',
-                        '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', '-ac', '2',
-                        '-f', 'mpegts', str(network)], check=True, timeout=120)
-        subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y',
-                        '-i', str(network), '-c', 'copy', '-movflags', '+faststart',
-                        str(media.parent / 'network.mp4')], check=True, timeout=60)
-        subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y',
-                        '-i', str(network), '-c', 'copy', '-hls_time', '2',
-                        '-hls_playlist_type', 'vod', '-hls_segment_filename',
-                        str(media.parent / 'network-part%d.ts'),
-                        str(media.parent / 'network.m3u8')], check=True, timeout=60)
-        subprocess.run([sys.executable, str(Path(__file__).resolve().with_name('codec_fixtures.py')), str(media.parent)], check=True, timeout=300)
+        archive=runtime/MEDIA_ENTRY
+        if not archive.is_file():
+            raise ValueError('Prebuilt local media archive required; this runner does not generate audio')
+        unpack_media(archive,media.parent)
+        subprocess.run([sys.executable, str(Path(__file__).resolve().with_name('codec_fixtures.py')), str(media.parent)], check=True, timeout=120)
         for required in ('network.ts', 'network.mp4', 'network.m3u8', 'network-part0.ts'):
             if not (media.parent / required).is_file() or (media.parent / required).stat().st_size == 0:
                 raise ValueError('Required synthetic streaming media missing: ' + required)
@@ -107,7 +106,7 @@ def main():
             subprocess.Popen([sys.executable, str(runtime / 'scripts/fixture_server.py')],
                              stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
                              start_new_session=True)
-        print('Verified compiled fixture pair and generated synthetic media.', flush=True)
+        print('Verified compiled fixtures and prebuilt local media; no audio generated.', flush=True)
     elif action == 'collect':
         release()
         target = os.environ['DEVICE_TARGET']

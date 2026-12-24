@@ -20,7 +20,7 @@ on:
       suite:
         description: Explicit native coverage
         type: choice
-        options: [profiles, public-iptv, security, performance, live-soak]
+        options: [profiles, public-iptv, security, performance, live-soak, customer]
         default: profiles
 permissions:
   contents: write
@@ -31,7 +31,7 @@ jobs:
   emulator:
     name: ${{ matrix.target }} fixtures
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 85
     strategy:
       fail-fast: false
       max-parallel: 4

@@ -1,6 +1,7 @@
 """Boot isolated hosted touch/TV images and run the precompiled fixture assertions."""
 from pathlib import Path
 import os
+import isolated_emulator
 import re,json,threading
 import subprocess
 import sys
@@ -48,8 +49,9 @@ if legacy_performance:
 subprocess.run(['adb', 'start-server'], check=True)
 def adb(*parts):
     return subprocess.run(['adb', '-s', 'emulator-5554', *parts], capture_output=True, text=True, timeout=30)
+launch=isolated_emulator.prefix(avd_home,sdk,os.environ.get('NATIVE_SUITE')!='public-iptv',out/'host-isolation.json')
 with (out / 'emulator.log').open('w') as log:
-    emulator = subprocess.Popen(['emulator', '-avd', 'movies47-' + target,
+    emulator = subprocess.Popen([*launch,str(sdk/'emulator/emulator'), '-avd', 'movies47-' + target,
                                  '-port', '5554', '-no-window', '-gpu', 'software', '-no-snapshot',
                                  '-noaudio', '-no-boot-anim', '-no-metrics', '-skip-adb-auth',
                                  *(['-dns-server','192.0.2.1'] if os.environ.get('NATIVE_SUITE')!='public-iptv' else []),
@@ -57,7 +59,7 @@ with (out / 'emulator.log').open('w') as log:
                                  # explicit guest boot properties retain the
                                  # stricter diagnostic heap on legacy images.
                                  *(['-prop','dalvik.vm.heapsize=128m','-prop','dalvik.vm.heapgrowthlimit=128m'] if legacy_performance else []),
-                                 '-memory', '1024' if target=='legacy' and os.environ.get('NATIVE_SUITE') in ('performance','live-soak','customer') else '2048', '-cores', '2'], stdout=log, stderr=subprocess.STDOUT)
+                                 '-memory', '1024' if target=='legacy' and os.environ.get('NATIVE_SUITE') in ('performance','live-soak','customer') else '2048', '-cores', '2'], stdout=log, stderr=subprocess.STDOUT,env=isolated_emulator.process_environment())
     try:
         deadline = time.monotonic() + 300
         while time.monotonic() < deadline:
@@ -90,12 +92,7 @@ with (out / 'emulator.log').open('w') as log:
             (out/'legacy-environment.json').write_text(json.dumps({'stockClockIsolatedBeforeTargetInstall':True,'reason':'Known API23 emulator boot SIGSEGV; original failed captures retained','targetAppOrSecurityServicesDisabled':False,'heapOrRamIncreased':False,'vmHeapReducedFromProfileMb':512,'vmHeapMb':min(limits),'reportedHeapSize':heap_size,'reportedHeapGrowthLimit':growth_limit,'guestMemory':adb('shell','cat','/proc/meminfo').stdout.splitlines()[0],'framebuffer':adb('shell','wm','size').stdout.strip(),'density':adb('shell','wm','density').stdout.strip(),'collectionForcedByHarness':False,'memorySampling':'passive /proc PID/status only; no dumpsys meminfo or class counting'},indent=2)+'\n')
         if os.environ.get('NATIVE_SUITE')!='public-iptv':
             adb('shell','settings','put','global','private_dns_mode','off').check_returncode()
-            adb('root').check_returncode();adb('wait-for-device').check_returncode()
-            if adb('shell','id','-u').stdout.strip()!='0':raise RuntimeError('Rootable disposable image required for network isolation')
-            for command in ('iptables','ip6tables'):
-                adb('shell',command,'-I','OUTPUT','!','-o','lo','-j','REJECT').check_returncode()
-                if '! -o lo -j REJECT' not in adb('shell',command,'-S','OUTPUT').stdout:raise RuntimeError('Kernel network isolation rule not confirmed')
-            (out/'isolation.json').write_text(json.dumps({'externalNetworkKernelBlocked':True,'ipv4AndIpv6':True,'providerTraffic':'loopback synthetic fixtures only','noRealActivationOrPlaylistAccount':True},indent=2)+'\n')
+            (out/'isolation.json').write_text(json.dumps({'externalNetworkBlockedByHostUid':True,'guestRootRequired':False,'ipv4AndIpv6':True,'providerTraffic':'loopback synthetic fixtures only','noRealActivationOrPlaylistAccount':True},indent=2)+'\n')
         for key in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
             result = adb('shell', 'settings', 'put', 'global', key, '1' if os.environ.get('NATIVE_SUITE')=='customer' else '0')
             result.check_returncode()

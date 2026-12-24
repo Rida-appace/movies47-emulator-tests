@@ -13,7 +13,14 @@ def prefix(avd_home,sdk,isolated,evidence):
  except KeyError:
   run(['sudo','useradd','--uid',str(uid),'--user-group','--create-home','--shell','/usr/sbin/nologin',name]);user=pwd.getpwnam(name)
  assert user.pw_uid==uid and Path(avd_home).is_dir()
+ # AVD manager writes private .ini files; permit only this dedicated UID to
+ # traverse runner-owned parent directories, without listing their contents.
+ for parent in reversed(Path(avd_home).resolve().parents):
+  if str(parent) not in ('/','/tmp'):
+   run(['sudo','setfacl','-m','u:'+name+':--x',str(parent)])
  run(['sudo','chown','-R',name+':'+name,str(avd_home)])
+ ini=list(Path(avd_home).glob('*.ini'));assert ini,'AVD manager did not create an AVD descriptor'
+ for descriptor in ini:run(['sudo','-u',name,'test','-r',str(descriptor)])
  rules={}
  for command in ('iptables','ip6tables'):
   rule=['OUTPUT','!','-o','lo','-m','owner','--uid-owner',str(uid),'-j','REJECT']

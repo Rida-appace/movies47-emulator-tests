@@ -86,6 +86,15 @@ with (out / 'emulator.log').open('w') as log:
                 if not re.search(r'mCurrentFocus=.*Application Error',windows):break
                 time.sleep(.5)
             else:raise RuntimeError('Unrelated system crash dialog still blocks the clean emulator')
+            # With the broken stock launcher isolated, API23 can leave a final
+            # target activity FINISHING forever: there is no other visible task
+            # to resume. Keep the stock Settings screen behind the target, rather
+            # than weakening target lifecycle assertions or enlarging deadlines.
+            backdrop = adb('shell','am','start','-W','-a','android.settings.SETTINGS','-f','0x10000000')
+            backdrop.check_returncode()
+            if 'Error:' in backdrop.stdout:
+                raise RuntimeError('Could not establish the legacy lifecycle backdrop')
+            (out/'legacy-lifecycle-backdrop.txt').write_text(backdrop.stdout+'\n'+adb('shell','dumpsys','activity','activities').stdout)
             heap_size = adb('shell','getprop','dalvik.vm.heapsize').stdout.strip()
             growth_limit = adb('shell','getprop','dalvik.vm.heapgrowthlimit').stdout.strip()
             limits = [int(m[1]) for value in (heap_size,growth_limit) if (m:=re.fullmatch(r'(\d+)[mM]',value)) and int(m[1])>0]

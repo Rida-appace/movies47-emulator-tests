@@ -44,8 +44,8 @@ if legacy_performance:
     # deliberately weak image has only 1 GB of RAM. Exercise a *smaller* heap,
     # retaining the RAM, native framebuffer, suite and all assertions.
     config_path = avd_home / ('movies47-' + target + '.avd') / 'config.ini'
-    config = re.sub(r'^vm\.heapSize=.*\n?', '', config_path.read_text(), flags=re.M)
-    config_path.write_text(config.rstrip() + '\nvm.heapSize=128\n')
+    config = re.sub(r'^(vm\.heapSize|disk\.dataPartition\.size)=.*\n?', '', config_path.read_text(), flags=re.M)
+    config_path.write_text(config.rstrip() + '\nvm.heapSize=128\ndisk.dataPartition.size=4096M\n')
 subprocess.run(['adb', 'start-server'], check=True)
 def adb(*parts):
     return subprocess.run(['adb', '-s', 'emulator-5554', *parts], capture_output=True, text=True, timeout=30)
@@ -90,7 +90,7 @@ with (out / 'emulator.log').open('w') as log:
             growth_limit = adb('shell','getprop','dalvik.vm.heapgrowthlimit').stdout.strip()
             limits = [int(m[1]) for value in (heap_size,growth_limit) if (m:=re.fullmatch(r'(\d+)[mM]',value)) and int(m[1])>0]
             assert limits and min(limits) == 128, 'Strict non-largeHeap VM limit was not applied: ' + repr((heap_size,growth_limit))
-            (out/'legacy-environment.json').write_text(json.dumps({'stockClockIsolatedBeforeTargetInstall':True,'stockLauncherIsolatedBeforeTargetInstall':True,'reason':'Unrelated stock Clock/Launcher crash dialogs; original failed captures retained','targetAppOrSecurityServicesDisabled':False,'heapOrRamIncreased':False,'vmHeapReducedFromProfileMb':512,'vmHeapMb':min(limits),'reportedHeapSize':heap_size,'reportedHeapGrowthLimit':growth_limit,'guestMemory':adb('shell','cat','/proc/meminfo').stdout.splitlines()[0],'framebuffer':adb('shell','wm','size').stdout.strip(),'density':adb('shell','wm','density').stdout.strip(),'collectionForcedByHarness':False,'memorySampling':'passive /proc PID/status only; no dumpsys meminfo or class counting'},indent=2)+'\n')
+            (out/'legacy-environment.json').write_text(json.dumps({'stockClockIsolatedBeforeTargetInstall':True,'stockLauncherIsolatedBeforeTargetInstall':True,'reason':'Unrelated stock Clock/Launcher crash dialogs; original failed captures retained','targetAppOrSecurityServicesDisabled':False,'heapOrRamIncreased':False,'vmHeapReducedFromProfileMb':512,'vmHeapMb':min(limits),'reportedHeapSize':heap_size,'reportedHeapGrowthLimit':growth_limit,'guestMemory':adb('shell','cat','/proc/meminfo').stdout.splitlines()[0],'framebuffer':adb('shell','wm','size').stdout.strip(),'density':adb('shell','wm','density').stdout.strip(),'collectionForcedByHarness':False,'memorySampling':'passive /proc PID/status only; no dumpsys meminfo or class counting','dataPartitionMiB':4096,'dataPartitionReason':'The previous default partition filled during repeated 300000-row fixtures; RAM and heap limits remain unchanged','diskBeforeTargetInstall':adb('shell','df','/data').stdout},indent=2)+'\n')
         if os.environ.get('NATIVE_SUITE')!='public-iptv':
             adb('shell','settings','put','global','private_dns_mode','off').check_returncode()
             (out/'isolation.json').write_text(json.dumps({'externalNetworkBlockedByHostUid':True,'guestRootRequired':False,'ipv4AndIpv6':True,'providerTraffic':'loopback synthetic fixtures only','noRealActivationOrPlaylistAccount':True},indent=2)+'\n')

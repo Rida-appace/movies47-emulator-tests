@@ -111,6 +111,22 @@ with (out / 'emulator.log').open('w') as log:
         if os.environ.get('NATIVE_SUITE')!='public-iptv':
             adb('shell','settings','put','global','private_dns_mode','off').check_returncode()
             (out/'isolation.json').write_text(json.dumps({'externalNetworkBlockedByHostUid':True,'guestRootRequired':False,'ipv4AndIpv6':True,'providerTraffic':'loopback synthetic fixtures only','noRealActivationOrPlaylistAccount':True},indent=2)+'\n')
+        # boot_completed precedes the initial guest network connection on API29.
+        # Activation deliberately respects Android's offline state; start its
+        # unchanged assertions only after the fixture's connected-link
+        # precondition holds. Internet validation stays blocked by host isolation.
+        network_started=time.monotonic();network_samples=[];connected_samples=0
+        while time.monotonic()-network_started<60:
+            state=adb('shell','dumpsys','connectivity')
+            state.check_returncode()
+            connected=bool(re.search(r'state:\s*CONNECTED/CONNECTED',state.stdout))
+            network_samples.append({'elapsedSeconds':round(time.monotonic()-network_started,2),'connectedLink':connected})
+            connected_samples=connected_samples+1 if connected else 0
+            if connected_samples>=2:break
+            time.sleep(1)
+        network_ready=connected_samples>=2
+        (out/'network-readiness.json').write_text(json.dumps({'result':'pass' if network_ready else 'fail','precondition':'Two connected-link observations before starting the target tests; no Internet-validation requirement','samples':network_samples,'targetAssertionsOrDeadlinesChanged':False},indent=2)+'\n')
+        if not network_ready:raise RuntimeError('Guest connected-link precondition did not settle before target tests')
         for key in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
             result = adb('shell', 'settings', 'put', 'global', key, '1' if os.environ.get('NATIVE_SUITE') in ('customer','customer-tour') else '0')
             result.check_returncode()

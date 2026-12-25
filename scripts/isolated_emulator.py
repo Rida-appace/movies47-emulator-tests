@@ -24,11 +24,15 @@ def prefix(avd_home,sdk,isolated,evidence):
  # The user-build TV image requires the runner's public ADB key. The emulator
  # runs as another host UID, so its default key would authorize a different
  # host. Provision only the ephemeral runner PUBLIC key, retaining guest auth.
- public_key=Path(os.environ.get('ANDROID_USER_HOME',str(Path.home()/'.android')))/'adbkey.pub'
- assert public_key.is_file(),'Start the runner ADB server before booting the emulator'
+ runner_config=Path(os.environ.get('ANDROID_USER_HOME',str(Path.home()/'.android')))
+ public_key=runner_config/'adbkey.pub';private_key=runner_config/'adbkey'
+ assert public_key.is_file() and private_key.is_file(),'Start the runner ADB server before booting the emulator'
  host_config=Path(user.pw_dir)/'.android'
  run(['sudo','install','-d','-m','700','-o',name,'-g',name,str(host_config)])
  run(['sudo','install','-m','600','-o',name,'-g',name,str(public_key),str(host_config/'adbkey.pub')])
+ # Recent TV images also use the emulator's own ADB client. Give it the same
+ # job-only debugging identity as the runner; this is NOT the release key.
+ run(['sudo','install','-m','600','-o',name,'-g',name,str(private_key),str(host_config/'adbkey')])
  rules={}
  for command in ('iptables','ip6tables'):
   rule=['OUTPUT','!','-o','lo','-m','owner','--uid-owner',str(uid),'-j','REJECT']
@@ -38,7 +42,7 @@ def prefix(avd_home,sdk,isolated,evidence):
   assert '-j REJECT' in text and ('--uid-owner '+str(uid) in text or '--uid-owner '+name in text)
   rules[command]=text
  Path(evidence).write_text(json.dumps({'isolated':True,'method':'Host kernel rejects non-loopback IPv4/IPv6 sockets owned by the dedicated emulator UID','emulatorHostUid':uid,'guestRootRequired':False,'targetSecurityServicesChanged':False,'loopbackAdbAndFixtureTrafficAllowed':True,'runnerPublicAdbKeyProvisioned':True,'rules':rules},indent=2)+'\n')
- return ['sudo','-u',name,'env','ANDROID_USER_HOME='+str(host_config),'ANDROID_AVD_HOME='+str(avd_home),'ANDROID_HOME='+str(sdk),'PATH='+os.environ['PATH']]
+ return ['sudo','-u',name,'env','ANDROID_USER_HOME='+str(host_config),'ANDROID_EMULATOR_HOME='+str(host_config),'ANDROID_AVD_HOME='+str(avd_home),'ANDROID_HOME='+str(sdk),'PATH='+os.environ['PATH']]
 
 def process_environment():
  # Runner credentials are not needed by the emulator process itself.

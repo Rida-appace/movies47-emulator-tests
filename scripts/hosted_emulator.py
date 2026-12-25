@@ -78,8 +78,9 @@ with (out / 'emulator.log').open('w') as log:
             # This API23 image's stock Clock can SIGSEGV during boot, before
             # the target APK is installed, leaving a system crash dialog over
             # all test windows. Isolate only that unrelated emulator package.
-            adb('shell','pm','disable-user','--user','0','com.android.deskclock').check_returncode()
-            adb('shell','am','force-stop','com.android.deskclock').check_returncode()
+            for package in ('com.android.deskclock','com.android.launcher3'):
+                adb('shell','pm','disable-user','--user','0',package).check_returncode()
+                adb('shell','am','force-stop',package).check_returncode()
             for _ in range(6):
                 windows=adb('shell','dumpsys','window','windows').stdout
                 if not re.search(r'mCurrentFocus=.*Application Error',windows):break
@@ -89,7 +90,7 @@ with (out / 'emulator.log').open('w') as log:
             growth_limit = adb('shell','getprop','dalvik.vm.heapgrowthlimit').stdout.strip()
             limits = [int(m[1]) for value in (heap_size,growth_limit) if (m:=re.fullmatch(r'(\d+)[mM]',value)) and int(m[1])>0]
             assert limits and min(limits) == 128, 'Strict non-largeHeap VM limit was not applied: ' + repr((heap_size,growth_limit))
-            (out/'legacy-environment.json').write_text(json.dumps({'stockClockIsolatedBeforeTargetInstall':True,'reason':'Known API23 emulator boot SIGSEGV; original failed captures retained','targetAppOrSecurityServicesDisabled':False,'heapOrRamIncreased':False,'vmHeapReducedFromProfileMb':512,'vmHeapMb':min(limits),'reportedHeapSize':heap_size,'reportedHeapGrowthLimit':growth_limit,'guestMemory':adb('shell','cat','/proc/meminfo').stdout.splitlines()[0],'framebuffer':adb('shell','wm','size').stdout.strip(),'density':adb('shell','wm','density').stdout.strip(),'collectionForcedByHarness':False,'memorySampling':'passive /proc PID/status only; no dumpsys meminfo or class counting'},indent=2)+'\n')
+            (out/'legacy-environment.json').write_text(json.dumps({'stockClockIsolatedBeforeTargetInstall':True,'stockLauncherIsolatedBeforeTargetInstall':True,'reason':'Unrelated stock Clock/Launcher crash dialogs; original failed captures retained','targetAppOrSecurityServicesDisabled':False,'heapOrRamIncreased':False,'vmHeapReducedFromProfileMb':512,'vmHeapMb':min(limits),'reportedHeapSize':heap_size,'reportedHeapGrowthLimit':growth_limit,'guestMemory':adb('shell','cat','/proc/meminfo').stdout.splitlines()[0],'framebuffer':adb('shell','wm','size').stdout.strip(),'density':adb('shell','wm','density').stdout.strip(),'collectionForcedByHarness':False,'memorySampling':'passive /proc PID/status only; no dumpsys meminfo or class counting'},indent=2)+'\n')
         if os.environ.get('NATIVE_SUITE')!='public-iptv':
             adb('shell','settings','put','global','private_dns_mode','off').check_returncode()
             (out/'isolation.json').write_text(json.dumps({'externalNetworkBlockedByHostUid':True,'guestRootRequired':False,'ipv4AndIpv6':True,'providerTraffic':'loopback synthetic fixtures only','noRealActivationOrPlaylistAccount':True},indent=2)+'\n')

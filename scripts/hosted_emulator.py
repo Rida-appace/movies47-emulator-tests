@@ -26,7 +26,7 @@ os.environ['ANDROID_AVD_HOME'] = str(avd_home)
 image = 'system-images;android-36;android-tv;x86_64' if mode == 'tv' else 'system-images;android-35;default;x86_64'
 if target == 'legacy':
     image = 'system-images;android-23;default;x86_64'
-elif target == 'tablet' and os.environ.get('NATIVE_SUITE') in ('performance','live-soak','customer'):
+elif target == 'tablet' and os.environ.get('NATIVE_SUITE') in ('performance','live-soak','customer','customer-tour'):
     image = 'system-images;android-29;default;x86_64'
 profile = 'tv_1080p' if mode == 'tv' else 'pixel_2'
 for attempt in range(3):
@@ -38,7 +38,7 @@ for attempt in range(3):
     time.sleep(5)
 subprocess.run(['avdmanager', 'create', 'avd', '--force', '-n', 'movies47-' + target,
                 '-k', image, '--device', profile], input='no\n', text=True, check=True)
-legacy_performance = target == 'legacy' and os.environ.get('NATIVE_SUITE') in ('performance','live-soak','customer')
+legacy_performance = target == 'legacy' and os.environ.get('NATIVE_SUITE') in ('performance','live-soak','customer','customer-tour')
 if legacy_performance:
     # The Pixel 2 profile otherwise supplies a 512 MB VM heap even though this
     # deliberately weak image has only 1 GB of RAM. Exercise a *smaller* heap,
@@ -59,7 +59,7 @@ with (out / 'emulator.log').open('w') as log:
                                  # explicit guest boot properties retain the
                                  # stricter diagnostic heap on legacy images.
                                  *(['-prop','dalvik.vm.heapsize=128m','-prop','dalvik.vm.heapgrowthlimit=128m'] if legacy_performance else []),
-                                 '-memory', '1024' if target=='legacy' and os.environ.get('NATIVE_SUITE') in ('performance','live-soak','customer') else '2048', '-cores', '2'], stdout=log, stderr=subprocess.STDOUT,env=isolated_emulator.process_environment())
+                                 '-memory', '1024' if target=='legacy' and os.environ.get('NATIVE_SUITE') in ('performance','live-soak','customer','customer-tour') else '2048', '-cores', '2'], stdout=log, stderr=subprocess.STDOUT,env=isolated_emulator.process_environment())
     try:
         deadline = time.monotonic() + 300
         while time.monotonic() < deadline:
@@ -95,11 +95,11 @@ with (out / 'emulator.log').open('w') as log:
             adb('shell','settings','put','global','private_dns_mode','off').check_returncode()
             (out/'isolation.json').write_text(json.dumps({'externalNetworkBlockedByHostUid':True,'guestRootRequired':False,'ipv4AndIpv6':True,'providerTraffic':'loopback synthetic fixtures only','noRealActivationOrPlaylistAccount':True},indent=2)+'\n')
         for key in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'):
-            result = adb('shell', 'settings', 'put', 'global', key, '1' if os.environ.get('NATIVE_SUITE')=='customer' else '0')
+            result = adb('shell', 'settings', 'put', 'global', key, '1' if os.environ.get('NATIVE_SUITE') in ('customer','customer-tour') else '0')
             result.check_returncode()
         suite = 'profiles-tv' if target == 'tv' else 'profiles-tablet' if target == 'tablet' else 'profiles'
         requested = os.environ.get('NATIVE_SUITE', 'profiles')
-        if requested not in ('profiles', 'public-iptv', 'security', 'performance','live-soak','customer'):
+        if requested not in ('profiles', 'public-iptv', 'security', 'performance','live-soak','customer','customer-tour'):
             raise ValueError('Unsupported native coverage')
         if requested == 'public-iptv':
             subprocess.run([sys.executable, str(Path(__file__).resolve().with_name('public_playlist_probe.py')), str(out / 'public-source-probes.json')], check=True, timeout=180)
@@ -112,6 +112,8 @@ with (out / 'emulator.log').open('w') as log:
             suite = 'performance-tablet' if target == 'tablet' else 'performance-legacy' if target == 'legacy' else 'performance'
         if requested == 'customer':
             suite = 'customer-tablet' if target == 'tablet' else 'customer-legacy' if target == 'legacy' else 'customer'
+        if requested == 'customer-tour':
+            suite = 'customer-tour-tablet' if target == 'tablet' else 'customer-tour-legacy' if target == 'legacy' else 'customer-tour'
         if requested == 'live-soak':
             suite = 'live-soak-tablet' if target == 'tablet' else 'live-soak-legacy' if target == 'legacy' else 'live-soak'
         stop_sampling = threading.Event()

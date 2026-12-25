@@ -100,6 +100,14 @@ with (out / 'emulator.log').open('w') as log:
             limits = [int(m[1]) for value in (heap_size,growth_limit) if (m:=re.fullmatch(r'(\d+)[mM]',value)) and int(m[1])>0]
             assert limits and min(limits) == 128, 'Strict non-largeHeap VM limit was not applied: ' + repr((heap_size,growth_limit))
             (out/'legacy-environment.json').write_text(json.dumps({'stockClockIsolatedBeforeTargetInstall':True,'stockLauncherIsolatedBeforeTargetInstall':True,'reason':'Unrelated stock Clock/Launcher crash dialogs; original failed captures retained','targetAppOrSecurityServicesDisabled':False,'heapOrRamIncreased':False,'vmHeapReducedFromProfileMb':512,'vmHeapMb':min(limits),'reportedHeapSize':heap_size,'reportedHeapGrowthLimit':growth_limit,'guestMemory':adb('shell','cat','/proc/meminfo').stdout.splitlines()[0],'framebuffer':adb('shell','wm','size').stdout.strip(),'density':adb('shell','wm','density').stdout.strip(),'collectionForcedByHarness':False,'memorySampling':'passive /proc PID/status only; no dumpsys meminfo or class counting','dataPartitionMiB':4096,'dataPartitionReason':'The previous default partition filled during repeated 300000-row fixtures; RAM and heap limits remain unchanged','diskBeforeTargetInstall':adb('shell','df','/data').stdout},indent=2)+'\n')
+        elif adb('shell','pm','path','com.android.launcher3').stdout.strip():
+            # The compiled driver also isolates Quickstep on resized modern
+            # AOSP touch images. Give those lifecycle tests a real return task,
+            # avoiding FallbackHome's endless no-launcher polling behind them.
+            backdrop=adb('shell','am','start','-W','-a','android.settings.SETTINGS','-f','0x10000000')
+            backdrop.check_returncode()
+            if 'Error:' in backdrop.stdout:raise RuntimeError('Could not establish the lifecycle backdrop')
+            (out/'lifecycle-backdrop.txt').write_text(backdrop.stdout+'\n'+adb('shell','dumpsys','activity','activities').stdout)
         if os.environ.get('NATIVE_SUITE')!='public-iptv':
             adb('shell','settings','put','global','private_dns_mode','off').check_returncode()
             (out/'isolation.json').write_text(json.dumps({'externalNetworkBlockedByHostUid':True,'guestRootRequired':False,'ipv4AndIpv6':True,'providerTraffic':'loopback synthetic fixtures only','noRealActivationOrPlaylistAccount':True},indent=2)+'\n')

@@ -52,7 +52,7 @@ def adb(*parts):
 launch=isolated_emulator.prefix(avd_home,sdk,os.environ.get('NATIVE_SUITE')!='public-iptv',out/'host-isolation.json')
 with (out / 'emulator.log').open('w') as log:
     emulator = subprocess.Popen([*launch,str(sdk/'emulator/emulator'), '-avd', 'movies47-' + target,
-                                 '-port', '5554', '-no-window', '-gpu', 'software', '-no-snapshot',
+                                 '-port', '5554', '-no-window', '-gpu', 'swiftshader', '-no-snapshot',
                                  '-noaudio', '-no-boot-anim', '-no-metrics', '-skip-adb-auth',
                                  *(['-dns-server','192.0.2.1'] if os.environ.get('NATIVE_SUITE')!='public-iptv' else []),
                                  # The emulator clamps vm.heapSize to RAM/4;
